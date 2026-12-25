@@ -5,7 +5,7 @@ a = Analysis(
     ['installer_simple.py'],
     pathex=[],
     binaries=[],
-    datas=[('installer_banner.png', '.'), ('installer_dir_banner.png', '.'), ('app_icon.ico', '.'), ('qtbase_zh_CN.qm', 'translations'), ('雪之下倾城.exe', '.')],
+    datas=[('installer_banner.png', '.'), ('installer_dir_banner.png', '.'), ('app_icon.ico', '.'), ('dist/雪之下倾城.exe', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,6 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    version='installer_version_info.txt',
     icon=['app_icon.ico'],
 )

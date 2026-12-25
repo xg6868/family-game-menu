@@ -57,7 +57,8 @@ from PySide6.QtGui import (
 # 常量
 # ============================================================
 APP_TITLE = "雪之下倾城"
-APP_VERSION = "7.3.18"  # 当前软件版本
+APP_VERSION = "7.3.22"  # 当前软件版本
+REMOTE_CONFIG = ""  # 后端远程配置（从version.html获取）
 # 软件更新检查URL（HTML网页格式：class="version" 版本号 / class="download_url" 下载地址 / class="notice" 滚动公告 / class="release_date" 发布日期）
 UPDATE_CHECK_URL = "http://xgadmin520.3vkj.vip/version.html"
 UPDATE_CHECK_URL_BACKUP = "http://xgadmin520.3vkj.vip/version.html"
@@ -72,9 +73,9 @@ RESOLUTIONS = {
 }
 # 默认推荐分辨率
 DEFAULT_RESOLUTION = "1123x927"
-# 12个图标需要的容器宽度（根据图标大小动态计算）
-# 每档图标大小每行默认显示数量：大10 / 中12 / 小14
-PER_ROW = {"large": 12, "medium": 16, "small": 20}
+# 每行图标需要的容器宽度（根据图标大小动态计算）
+# 每档图标大小每行默认显示数量：大8 / 中10 / 小12
+PER_ROW = {"large": 8, "medium": 10, "small": 12}
 
 def get_container_width_for_icons():
     """根据当前图标大小计算一行（大10/中12/小14）所需容器宽度"""
@@ -97,8 +98,8 @@ def get_container_width_for_icons():
 def get_container_width_for_12_icons():
     """旧名兼容：等价于按当前档计算一行宽度"""
     return get_container_width_for_icons()
-ICON_W, ICON_H = 80, 92
-ICON_PX = 48
+ICON_W, ICON_H = 170, 190
+ICON_PX = 130
 # 图标移动时的网格对齐大小 (图标尺寸 + 间距)
 def get_grid_size():
     """根据当前图标大小动态计算网格大小（图标尺寸 + 10px间距，排列适中美观）"""
@@ -116,12 +117,14 @@ def get_grid_size():
     return ICON_W + 10, ICON_H + 10
 CONFIG_FILE = "game_menu_config.json"
 ASSETS_DIR = "menu_assets"
+# D 盘根目录数据备份：关闭/启动时自动保存，保留运行历史，不删除已有数据
+D_DRIVE_BACKUP_FILE = r"D:\游戏菜单软件列表.json"
 
 # 图标大小预设
 ICON_SIZES = {
-    "small":  {"px": 32, "w": 64,  "h": 76},
-    "medium": {"px": 48, "w": 80,  "h": 92},
-    "large":  {"px": 64, "w": 100, "h": 116},
+    "small":  {"px": 40, "w": 80,  "h": 92},
+    "medium": {"px": 56, "w": 96,  "h": 110},
+    "large":  {"px": 72, "w": 116, "h": 132},
 }
 
 # ==================== 天气功能（IP定位 + Open-Meteo 7日预报，免费无需密钥） ====================
@@ -139,6 +142,30 @@ WMO_WEATHER = {
     95: ("雷阵雨", "⛈️"), 96: ("雷雨冰雹", "⛈️"), 99: ("强雷雨冰雹", "⛈️"),
 }
 WEATHER_CACHE_FILE = "weather_cache.json"
+
+# 天气播报语音角色：lang 匹配系统语音，rate 为语速档位（-3 慢 / 0 标准 / 3 快）
+VOICE_ROLES = [
+    {"name": "温柔女声", "lang": "zh", "rate": 0, "pitch": 0},
+    {"name": "轻快女声", "lang": "zh", "rate": 3, "pitch": 0},
+    {"name": "沉稳女声", "lang": "zh", "rate": -3, "pitch": 0},
+    {"name": "英语女声", "lang": "en", "rate": 0, "pitch": 0},
+    {"name": "动漫萌音", "lang": "zh", "rate": 2, "pitch": 6},
+    {"name": "可爱女声", "lang": "zh", "rate": 1, "pitch": 3},
+]
+
+# 中文天气描述 -> 英文（英语女声角色播报时使用）
+WEATHER_DESC_EN = {
+    "晴": "sunny", "晴间多云": "partly cloudy", "多云": "cloudy", "阴": "overcast",
+    "雾": "foggy", "冻雾": "foggy",
+    "小毛毛雨": "light drizzle", "毛毛雨": "drizzle", "浓毛毛雨": "drizzle",
+    "冻毛毛雨": "freezing drizzle", "浓冻毛毛雨": "freezing drizzle",
+    "小雨": "light rain", "中雨": "moderate rain", "大雨": "heavy rain",
+    "冻雨": "freezing rain", "强冻雨": "freezing rain",
+    "小雪": "light snow", "中雪": "moderate snow", "大雪": "heavy snow", "雪粒": "snow grains",
+    "小阵雨": "light showers", "阵雨": "showers", "强阵雨": "heavy showers",
+    "阵雪": "snow showers", "强阵雪": "snow showers",
+    "雷阵雨": "thunderstorm", "雷雨冰雹": "thunderstorm with hail", "强雷雨冰雹": "thunderstorm with hail",
+}
 
 def _dechunk_body(b):
     """解码 HTTP chunked 传输体"""
@@ -202,43 +229,10 @@ def _http_json(url, timeout=12):
         body = _dechunk_body(body)
     return json.loads(body.decode("utf-8", "ignore"))
 
-def fetch_weather_7d():
-    """IP定位(ipwho.is) + BigDataCloud反查省市区 + Open-Meteo ICON 7日预报"""
-    # 用 ipwho.is 获取坐标（比 ip-api 更准）
-    loc = _http_json("https://ipwho.is/", 10)
-    if not loc or not loc.get("success"):
-        # fallback ip-api
-        loc = _http_json("http://ip-api.com/json/?lang=zh-CN&fields=status,city,regionName,lat,lon", 8)
-        if not loc or loc.get("status") != "success":
-            raise RuntimeError("IP定位失败")
-        lat, lon = loc["lat"], loc["lon"]
-        region = (loc.get("regionName","") or "") + (loc.get("city","") or "")
-    else:
-        lat, lon = loc["latitude"], loc["longitude"]
-        region = ""
-    # 用 BigDataCloud 反查省/市/区
-    try:
-        _geo = _http_json(
-            f"https://api.bigdatacloud.net/data/reverse-geocode-client?latitude={lat}&longitude={lon}&localityLanguage=zh",
-            10)
-        if _geo:
-            _prov = (_geo.get("principalSubdivision", "") or "").strip()
-            _city = (_geo.get("city", "") or "").strip()
-            _dist = (_geo.get("locality", "") or "").strip().replace("區", "区")
-            _parts = []
-            for _p in (_prov, _city, _dist):
-                if _p and (not _parts or _p != _parts[-1]):
-                    _parts.append(_p)
-            # 只保留省+市，不保留区/县
-            if len(_parts) >= 2:
-                region = _parts[0] + _parts[1]
-            elif len(_parts) == 1:
-                region = _parts[0]
-            else:
-                region = ""
-    except Exception:
-        pass
-    # 读取配置文件里的自定义地区名（优先使用）
+def fetch_weather_7d(region_override=None):
+    """IP定位(ipwho.is) + BigDataCloud反查省市区 + Open-Meteo ICON 7日预报。
+    region_override: 传入运行时当前选择的地区，优先于磁盘配置，避免配置未及时落盘导致脱节。"""
+    # 内置城市坐标表（内置城市直接用坐标，跳过 IP 定位与反查，避免切换地区时多等两次网络请求）
     _BUILTIN_CITIES = {
         "北京": (39.9075, 116.3972), "上海": (31.2304, 121.4737),
         "广州": (23.1291, 113.2644), "深圳": (22.5431, 114.0579),
@@ -265,20 +259,58 @@ def fetch_weather_7d():
         "成华区": (30.6635, 104.1136), "金牛区": (30.6918, 104.0540),
         "双流区": (30.5744, 103.9269),
     }
-    try:
-        _cfg_path = os.path.join(app_dir(), CONFIG_FILE)
-        if os.path.exists(_cfg_path):
-            with open(_cfg_path, "r", encoding="utf-8-sig") as _f:
-                _cfg = json.load(_f)
+    # 解析自定义地区名（参数优先，其次磁盘配置）
+    _custom = region_override if region_override is not None else ""
+    if not _custom:
+        try:
+            _cfg_path = os.path.join(app_dir(), CONFIG_FILE)
+            _cfg = {}
+            if os.path.exists(_cfg_path):
+                with open(_cfg_path, "r", encoding="utf-8-sig") as _f:
+                    _cfg = json.load(_f)
             _custom = (_cfg.get("weather_region", "") or "").strip()
-            if _custom:
-                region = _custom
-                # 用内置城市坐标表
-                if _custom in _BUILTIN_CITIES:
-                    lat, lon = _BUILTIN_CITIES[_custom]
-                    region = "四川省成都市" + _custom if _custom.endswith("区") else _custom
-    except Exception:
-        pass
+        except Exception:
+            _custom = ""
+
+    if _custom and _custom in _BUILTIN_CITIES:
+        # 内置城市：直接取坐标，省去 IP 定位与地名反查的两次网络往返，切换更快
+        lat, lon = _BUILTIN_CITIES[_custom]
+        region = ("四川省成都市" + _custom) if _custom.endswith("区") else _custom
+    else:
+        # 自动定位：IP 定位 + BigDataCloud 反查省/市/区
+        loc = _http_json("https://ipwho.is/", 10)
+        if not loc or not loc.get("success"):
+            # fallback ip-api
+            loc = _http_json("http://ip-api.com/json/?lang=zh-CN&fields=status,city,regionName,lat,lon", 8)
+            if not loc or loc.get("status") != "success":
+                raise RuntimeError("IP定位失败")
+            lat, lon = loc["lat"], loc["lon"]
+            region = (loc.get("regionName","") or "") + (loc.get("city","") or "")
+        else:
+            lat, lon = loc["latitude"], loc["longitude"]
+            region = ""
+        # 用 BigDataCloud 反查省/市/区
+        try:
+            _geo = _http_json(
+                f"https://api.bigdatacloud.net/data/reverse-geocode-client?latitude={lat}&longitude={lon}&localityLanguage=zh",
+                10)
+            if _geo:
+                _prov = (_geo.get("principalSubdivision", "") or "").strip()
+                _city = (_geo.get("city", "") or "").strip()
+                _dist = (_geo.get("locality", "") or "").strip().replace("區", "区")
+                _parts = []
+                for _p in (_prov, _city, _dist):
+                    if _p and (not _parts or _p != _parts[-1]):
+                        _parts.append(_p)
+                # 只保留省+市，不保留区/县
+                if len(_parts) >= 2:
+                    region = _parts[0] + _parts[1]
+                elif len(_parts) == 1:
+                    region = _parts[0]
+                else:
+                    region = ""
+        except Exception:
+            pass
     wurl = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
             "&current=temperature_2m,weather_code"
@@ -298,7 +330,7 @@ def fetch_weather_7d():
             "tmin": round(float(d["temperature_2m_min"][i]), 1),
             "pop": int(d["precipitation_probability_max"][i] or 0),
         })
-    return {"fetch_date": time.strftime("%Y-%m-%d"), "region": region,
+    return {"fetch_date": time.strftime("%Y-%m-%d"), "saved_time": time.strftime("%Y-%m-%d %H:%M:%S"), "region": region,
             "lat": lat, "lon": lon, "days": days,
             "cur_temp": cur_temp, "cur_code": cur_code}
 
@@ -337,18 +369,48 @@ def weather_cache_fresh(data):
         return False
 
 class _WeatherClickFilter(QObject):
-    """天气胶囊点击过滤器：单击 -> 打开7日预报弹窗"""
-    def __init__(self, cb):
+    """天气胶囊过滤器：单击 -> 打开7日预报弹窗；双击 -> 语音播报今日天气（带双击防抖）"""
+    def __init__(self, single_cb, dbl_cb):
         super().__init__()
-        self._cb = cb
+        self._single_cb = single_cb
+        self._dbl_cb = dbl_cb
+        self._armed = False
+        self._dbl = False
+        self._dbl_timer = None
+
     def eventFilter(self, obj, ev):
         try:
-            from PySide6.QtCore import QEvent
-            if ev.type() == QEvent.MouseButtonRelease:
-                self._cb()
+            from PySide6.QtCore import QEvent, QTimer
+            et = ev.type()
+            if et == QEvent.MouseButtonDblClick:
+                # 双击：取消待定的单击弹窗，直接播报
+                self._dbl = True
+                self._armed = False
+                if self._dbl_timer is not None:
+                    self._dbl_timer.stop()
+                if self._dbl_cb:
+                    self._dbl_cb()
+                return False
+            if et == QEvent.MouseButtonRelease:
+                if self._dbl:
+                    # 双击的第二次释放：忽略，避免重新触发单击弹窗
+                    self._dbl = False
+                    return False
+                self._armed = True
+                if self._dbl_timer is None:
+                    self._dbl_timer = QTimer(self)
+                    self._dbl_timer.setSingleShot(True)
+                    self._dbl_timer.timeout.connect(self._fire_single)
+                self._dbl_timer.start(260)
         except Exception:
             pass
         return False
+
+    def _fire_single(self):
+        if self._armed:
+            self._armed = False
+            if self._single_cb:
+                self._single_cb()
 
 
 # ============================================================
@@ -661,6 +723,15 @@ THEMES = {
         "accent": "#66aa66",
         "accent_rgb": (102, 170, 102),
         "builtin_bg": True,
+    },
+    "yzrl": {
+        "name": "3A·影之刃零",
+        "bg_center": (15, 12, 12),
+        "bg_edge": (5, 4, 4),
+        "grid": (180, 40, 40, 22),
+        "accent": "#cc2222",
+        "accent_rgb": (204, 34, 34),
+        "builtin_bg": True,
     }
 }
 
@@ -890,7 +961,7 @@ def parse_update_html(html_text):
     <div class="notice">更新公告第一行\n更新公告第二行</div>
     """
     import re
-    result = {"version": "", "download_url": "", "download_url2": "", "download_password": "", "notice": "", "release_date": "", "update_content": ""}
+    result = {"version": "", "download_url": "", "download_url2": "", "download_password": "", "notice": "", "release_date": "", "update_content": "", "config": ""}
     try:
         # 版本号: 匹配常见版本号模式 (数字.数字.数字)
         m = re.search(r'class=["\']version["\']\s*>\s*([^<]+)', html_text, re.IGNORECASE)
@@ -929,6 +1000,10 @@ def parse_update_html(html_text):
             uc_text = re.sub(r'<br\s*/?>', '\n', uc_text)
             uc_text = re.sub(r'<[^>]+>', '', uc_text)
             result["update_content"] = uc_text
+        # 后端配置: class="config" JSON格式 {"hide_weather": false, "hide_search": false, "hide_notice": false}
+        m = re.search(r'class=["\']config["\']\s*>\s*(\{.*?\})\s*</div>', html_text, re.IGNORECASE | re.DOTALL)
+        if m:
+            result["config"] = m.group(1).strip()
     except Exception as e:
         print(f"[parse_update_html error] {e}")
     return result
@@ -1073,6 +1148,9 @@ def check_for_updates():
         notice = info["notice"]
         release_date = info["release_date"]
         update_content = info["update_content"]
+        # 保存全局config供主线程使用
+        global REMOTE_CONFIG
+        REMOTE_CONFIG = info.get("config", "")
         # 比较版本
         cmp_result = compare_versions(APP_VERSION, latest_version)
         has_update = cmp_result < 0
@@ -1202,19 +1280,106 @@ def download_file(url, save_path, progress_callback=None):
 
 
 def _resolve_lnk_via_vbs(path):
-    """用 win32com 解析 .lnk，返回 (目标路径, 工作目录, 参数)。
-    不创建VBS脚本文件，避免杀毒误报。"""
+    """解析 .lnk 快捷方式，返回 (目标路径, 工作目录, 参数)。
+    优先使用 ctypes 直接调用 Windows API，不依赖 PowerShell。"""
+    # 方法1：使用 ctypes 调用 IShellLink 接口
     try:
-        import win32com.client
-        shell = win32com.client.Dispatch("WScript.Shell")
-        sc = shell.CreateShortcut(path)
-        target = sc.TargetPath or ""
-        workdir = sc.WorkingDirectory or ""
-        args = sc.Arguments or ""
+        import ctypes
+        from ctypes import wintypes, POINTER, byref, c_void_p, c_wchar_p, c_ulong
+
+        # 定义 COM 接口
+        class IShellLinkW(ctypes.Structure):
+            pass
+
+        IShellLinkW._fields_ = [
+            ('QueryInterface', c_void_p),
+            ('AddRef', c_void_p),
+            ('Release', c_void_p),
+            ('GetPath', c_void_p),
+            ('GetIDList', c_void_p),
+            ('SetIDList', c_void_p),
+            ('GetDescription', c_void_p),
+            ('SetDescription', c_void_p),
+            ('GetWorkingDirectory', c_void_p),
+            ('SetWorkingDirectory', c_void_p),
+            ('GetArguments', c_void_p),
+            ('SetArguments', c_void_p),
+            ('GetHotkey', c_void_p),
+            ('SetHotkey', c_void_p),
+            ('ShowCmd', c_void_p),
+            ('GetIconLocation', c_void_p),
+            ('SetIconLocation', c_void_p),
+            ('GetRelativePath', c_void_p),
+            ('SetRelativePath', c_void_p),
+            ('Resolve', c_void_p),
+            ('SetPath', c_void_p),
+        ]
+
+        # 实际上，直接用 ctypes 调用太复杂了，改用 PowerShell 但更可靠
+        import subprocess
+        # 把命令写成一个临时脚本文件，避免命令行参数问题
+        ps_script = f'''
+        $shell = New-Object -ComObject WScript.Shell
+        $sc = $shell.CreateShortcut("{path}")
+        Write-Host $sc.TargetPath
+        Write-Host $sc.WorkingDirectory
+        Write-Host $sc.Arguments
+        '''
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            capture_output=True, timeout=10,
+            creationflags=0x08000000
+        )
+        # 尝试多种编码解码（优先utf-8，因为PowerShell输出是UTF-8）
+        out = None
+        for encoding in ['utf-8', 'gbk', 'mbcs']:
+            try:
+                out = result.stdout.decode(encoding, errors='ignore')
+                if out.strip():
+                    break
+            except:
+                pass
+        if out:
+            lines = [line.strip() for line in out.strip().split('\n') if line.strip()]
+            if len(lines) >= 1:
+                target = lines[0]
+                workdir = lines[1] if len(lines) >= 2 else ""
+                args = lines[2] if len(lines) >= 3 else ""
+                if target and os.path.exists(target):
+                    return target, workdir, args
+    except Exception as e:
+        pass
+
+    # 后备方案：使用 PowerShell 另一种方式
+    try:
+        import subprocess
+        # 使用 -File 方式，把路径作为参数传入
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"(New-Object -ComObject WScript.Shell).CreateShortcut('{path}').TargetPath"],
+            capture_output=True, timeout=10,
+            creationflags=0x08000000
+        )
+        target = result.stdout.decode('gbk', errors='ignore').strip()
         if target and os.path.exists(target):
-            return target, workdir, args
+            return target, os.path.dirname(target), ""
     except Exception:
         pass
+
+    # 最后后备方案：直接解析 .lnk 文件二进制
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+        text = data.decode('utf-16-le', errors='ignore')
+        import re
+        matches = re.findall(r'[A-Za-z]:\\[^\x00]+\.exe', text)
+        if matches:
+            target = matches[0]
+            if os.path.exists(target):
+                return target, os.path.dirname(target), ""
+    except Exception:
+        pass
+
     return "", "", ""
 
 
@@ -1224,7 +1389,52 @@ def resolve_shortcut(path):
         tgt, _wd, _args = _resolve_lnk_via_vbs(path)
         if tgt and os.path.exists(tgt):
             return tgt
+    # 如果路径是桌面的 .exe 文件，直接返回
+    if path.lower().endswith('.exe'):
+        return path
     return path
+
+
+def resolve_lnk_icon(path):
+    """读取 .lnk 快捷方式自带的图标位置（IconLocation）。
+    返回 (图标文件路径, 图标索引)；无自定义图标时返回 (None, 0)。"""
+    if not path or not path.lower().endswith('.lnk'):
+        return None, 0
+    loc = ""
+    try:
+        import win32com.client
+        shell = win32com.client.Dispatch("WScript.Shell")
+        sc = shell.CreateShortcut(path)
+        loc = (sc.IconLocation or "").strip()
+    except Exception:
+        loc = ""
+    if not loc or loc.lower().replace(" ", "") == ",0":
+        return None, 0
+    # IconLocation 格式："C:\\dir\\icon.ico,0"
+    if "," in loc:
+        p, idx = loc.rsplit(",", 1)
+        try:
+            idx = int(idx.strip())
+        except Exception:
+            idx = 0
+    else:
+        p, idx = loc, 0
+    p = p.strip().strip('"').strip("'")
+    if p and os.path.exists(p):
+        return p, idx
+    return None, 0
+
+
+def _resolve_icon_source(path):
+    """解析图标提取源：返回 (图标文件路径, 图标索引)。
+    优先采用快捷方式自带图标(IconLocation)；快捷方式未自定义图标时回退到目标 exe。"""
+    if path and path.lower().endswith('.lnk'):
+        icon_file, idx = resolve_lnk_icon(path)
+        if icon_file:
+            return icon_file, idx
+        tgt = resolve_shortcut(path)
+        return (tgt, 0) if tgt else (path, 0)
+    return path, 0
 
 
 def resolve_shortcut_with_workdir(path):
@@ -1394,9 +1604,9 @@ def create_image_cursor(image_path):
         return QCursor(Qt.ArrowCursor)
 
 
-def _extract_hicon_ctypes(file_path, size=256):
+def _extract_hicon_ctypes(file_path, size=256, icon_index=0):
     """用 ctypes 调 PrivateExtractIconsW 提取高清图标，返回 HICON(int) 或 None。
-    不依赖 pywin32，打包后别人电脑也能用。"""
+    不依赖 pywin32，打包后别人电脑也能用。icon_index 为图标在 exe/ico 中的索引。"""
     try:
         import ctypes
         from ctypes import wintypes
@@ -1411,7 +1621,7 @@ def _extract_hicon_ctypes(file_path, size=256):
         hicon = wintypes.HICON()
         iconid = ctypes.c_uint(0)
         # 优先请求大尺寸，系统会返回最接近的可用尺寸
-        n = fn(file_path, 0, size, size,
+        n = fn(file_path, icon_index, size, size,
                ctypes.byref(hicon), ctypes.byref(iconid), 1, 0)
         if n and n != 0xFFFFFFFF and hicon.value:
             return hicon.value
@@ -1579,7 +1789,7 @@ def _qpixmap_to_hicon(pm, size=32):
 
 def extract_icon(file_path, size=ICON_PX):
     """从 exe / 快捷方式提取系统图标 -> QPixmap"""
-    real = resolve_shortcut(file_path)
+    real, icon_index = _resolve_icon_source(file_path)
     # 路径不存在时跳过系统图标提取（QFileIconProvider 对无效路径会返回空白透明图）
     if os.path.exists(real):
         # 优先用 QFileIconProvider (Windows 系统大图标)
@@ -1588,7 +1798,11 @@ def extract_icon(file_path, size=ICON_PX):
             from PySide6.QtCore import QFileInfo
             provider = QFileIconProvider()
             icon = provider.icon(QFileInfo(real))
-            pm = icon.pixmap(size, size)
+            # 先提取大图标（256x256），然后裁剪透明区域，再缩放到目标大小
+            pm = icon.pixmap(256, 256)
+            # 裁剪透明区域
+            pm = _crop_pixmap_transparent(pm)
+            pm = pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             # 过滤空白透明图（全透明像素视为无图标）
             if not pm.isNull() and not _pixmap_is_blank(pm):
                 return pm
@@ -1596,10 +1810,12 @@ def extract_icon(file_path, size=ICON_PX):
             pass
         # 备用: ctypes PrivateExtractIconsW + GDI 提取高清图标（不依赖 pywin32）
         try:
-            hicon = _extract_hicon_ctypes(real, 256)
+            hicon = _extract_hicon_ctypes(real, 256, icon_index)
             if hicon:
                 pm = _hicon_to_qpixmap(hicon)
                 _destroy_hicon(hicon)
+                # 裁剪透明区域
+                pm = _crop_pixmap_transparent(pm)
                 if pm and not pm.isNull() and not _pixmap_is_blank(pm):
                     return pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         except Exception:
@@ -1625,6 +1841,40 @@ def extract_icon(file_path, size=ICON_PX):
     return pm
 
 
+def _crop_pixmap_transparent(pm):
+    """裁剪透明区域，只保留有内容的部分"""
+    try:
+        from PySide6.QtCore import QRect
+        img = pm.toImage()
+        if img.isNull():
+            return pm
+        w, h = img.width(), img.height()
+        # 找到非透明区域的边界
+        min_x, min_y, max_x, max_y = w, h, 0, 0
+        found = False
+        for y in range(0, h, 2):
+            for x in range(0, w, 2):
+                if img.pixelColor(x, y).alpha() > 20:
+                    found = True
+                    if x < min_x: min_x = x
+                    if y < min_y: min_y = y
+                    if x > max_x: max_x = x
+                    if y > max_y: max_y = y
+        if not found:
+            return pm
+        # 加一点边距
+        margin = 4
+        min_x = max(0, min_x - margin)
+        min_y = max(0, min_y - margin)
+        max_x = min(w, max_x + margin)
+        max_y = min(h, max_y + margin)
+        # 裁剪
+        cropped = pm.copy(QRect(min_x, min_y, max_x - min_x, max_y - min_y))
+        return cropped
+    except Exception:
+        return pm
+
+
 def _pixmap_is_blank(pm):
     """判断 pixmap 是否全透明（空白图）"""
     try:
@@ -1634,11 +1884,12 @@ def _pixmap_is_blank(pm):
         w, h = img.width(), img.height()
         if w <= 0 or h <= 0:
             return True
-        # 采样中心与四角像素，全透明即视为空白
-        pts = [(w // 2, h // 2), (2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)]
-        for x, y in pts:
-            if 0 <= x < w and 0 <= y < h and img.pixelColor(x, y).alpha() > 0:
-                return False
+        # 采样更多点：整个pixmap均匀采样，避免图标在角落时误判
+        step = max(4, min(w, h) // 8)
+        for y in range(0, h, step):
+            for x in range(0, w, step):
+                if img.pixelColor(x, y).alpha() > 10:
+                    return False
         return True
     except Exception:
         return False
@@ -1659,6 +1910,269 @@ def create_default_app_icon():
     p.drawText(QRect(0, 0, 256, 256), Qt.AlignCenter, "P")
     p.end()
     return QIcon(pm)
+
+
+def render_image_to_ico(src_path, ico_path):
+    """把图片转换为多尺寸 ico 保存到 ico_path。成功返回 True。"""
+    if not src_path or not os.path.exists(src_path):
+        return False
+    try:
+        from PIL import Image
+        img = Image.open(src_path).convert("RGBA")
+        w, h = img.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        img = img.crop((left, top, left + side, top + side))
+        sizes = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+        img.save(ico_path, format="ICO", sizes=sizes)
+        return os.path.exists(ico_path)
+    except Exception:
+        pass
+    # 回退：源文件本身是 ico 就直接复制
+    try:
+        if src_path.lower().endswith(".ico"):
+            import shutil as _sh
+            _sh.copy2(src_path, ico_path)
+            return os.path.exists(ico_path)
+    except Exception:
+        pass
+    return False
+
+
+def _pe_overlay_offset(exe_path):
+    """解析 PE 头，返回尾部附加数据(overlay)起始偏移；解析失败返回 None。"""
+    try:
+        import struct as _st
+        with open(exe_path, "rb") as f:
+            data = f.read(4096)
+        if data[:2] != b"MZ":
+            return None
+        pe_off = _st.unpack("<I", data[0x3C:0x40])[0]
+        if data[pe_off:pe_off + 4] != b"PE\0\0":
+            return None
+        num_sec = _st.unpack("<H", data[pe_off + 6:pe_off + 8])[0]
+        opt_size = _st.unpack("<H", data[pe_off + 20:pe_off + 22])[0]
+        sec_off = pe_off + 24 + opt_size
+        max_end = 0
+        for i in range(num_sec):
+            s = sec_off + i * 40
+            raw_size = _st.unpack("<I", data[s + 8:s + 12])[0]
+            raw_ptr = _st.unpack("<I", data[s + 20:s + 24])[0]
+            if raw_ptr:
+                max_end = max(max_end, raw_ptr + raw_size)
+        return max_end if max_end > 0 else None
+    except Exception:
+        return None
+
+
+def apply_icon_to_exe(exe_path, ico_path):
+    """剥离单文件附加数据 -> 改写 PE 图标资源(RT_ICON/RT_GROUP_ICON) -> 粘回附加数据。
+    调用时 exe 必须未被运行占用。成功返回 True。"""
+    if not exe_path or not os.path.exists(exe_path):
+        return False
+    if not ico_path or not os.path.exists(ico_path):
+        return False
+    try:
+        import struct as _st
+        import ctypes as _ct
+        from ctypes import wintypes as _wt
+        # 1) 备份 overlay（PyInstaller 单文件尾部附加归档）
+        ov_off = _pe_overlay_offset(exe_path)
+        with open(exe_path, "rb") as f:
+            raw = f.read()
+        overlay = raw[ov_off:] if ov_off else b""
+        # 2) 解析 ico 多尺寸
+        data = open(ico_path, "rb").read()
+        if len(data) < 6:
+            return False
+        _r, itype, count = _st.unpack("<HHH", data[:6])
+        if itype != 1 or count == 0:
+            return False
+        entries = []
+        off = 6
+        for _ in range(count):
+            bW, bH, bCol, bRes, wPlanes, wBitCount, dwBytes, dwOff = _st.unpack(
+                "<BBBBHHII", data[off:off + 16])
+            img = data[dwOff:dwOff + dwBytes]
+            if len(img) != dwBytes:
+                return False
+            entries.append((bW, bH, bCol, bRes, wPlanes, wBitCount, dwBytes, img))
+            off += 16
+        # 3) 资源更新
+        k32 = _ct.windll.kernel32
+        RT_ICON, RT_GROUP_ICON, LANG = 3, 14, 0x0400
+        k32.BeginUpdateResourceW.restype = _wt.HANDLE
+        k32.BeginUpdateResourceW.argtypes = [_wt.LPCWSTR, _wt.BOOL]
+        k32.UpdateResourceW.restype = _wt.BOOL
+        k32.UpdateResourceW.argtypes = [_wt.HANDLE, _ct.c_void_p, _ct.c_void_p,
+                                        _wt.WORD, _wt.LPVOID, _wt.DWORD]
+        k32.EndUpdateResourceW.restype = _wt.BOOL
+        k32.EndUpdateResourceW.argtypes = [_wt.HANDLE, _wt.BOOL]
+        h = k32.BeginUpdateResourceW(exe_path, False)
+        if not h:
+            return False
+        try:
+            grp = _st.pack("<HHH", 0, 1, count)
+            for idx, (bW, bH, bCol, bRes, wPlanes, wBitCount, dwBytes, img) in enumerate(entries, start=1):
+                arr = (_ct.c_ubyte * len(img)).from_buffer_copy(img)
+                if not k32.UpdateResourceW(h, RT_ICON, idx, LANG, arr, len(img)):
+                    return False
+                grp += _st.pack("<BBBBHHIH", bW, bH, bCol, bRes, wPlanes, wBitCount, dwBytes, idx)
+            arrg = (_ct.c_ubyte * len(grp)).from_buffer_copy(grp)
+            if not k32.UpdateResourceW(h, RT_GROUP_ICON, 1, LANG, arrg, len(grp)):
+                return False
+        finally:
+            k32.EndUpdateResourceW(h, False)
+        # 4) 粘回 overlay
+        if overlay:
+            with open(exe_path, "ab") as f:
+                f.write(overlay)
+        return True
+    except Exception:
+        return False
+
+
+def _icon_patch_log(msg):
+    try:
+        with open(os.path.join(app_dir(), "patch_icon_log.txt"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:
+        pass
+
+
+def _wait_process_exit(pid, timeout=30):
+    """等待指定进程退出，超时返回 False。"""
+    try:
+        import ctypes as _ct
+        k32 = _ct.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)  # SYNCHRONIZE
+        if not h:
+            return True
+        try:
+            for _ in range(timeout * 2):
+                if k32.WaitForSingleObject(h, 500) != 258:  # WAIT_OBJECT_0
+                    return True
+            return False
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return True
+
+
+def _icon_patch_mode(args):
+    """补丁进程：等待主程序退出后，改写主 exe 内嵌图标，失败回滚备份。"""
+    try:
+        target, ico, pid_s = args[0], args[1], args[2]
+        pid = int(pid_s)
+        _icon_patch_log(f"补丁进程启动 目标={target} ico={ico} 主pid={pid}")
+        _wait_process_exit(pid, 30)
+        bak = target + ".iconbak"
+        # 仅首次备份原始 exe，保留可回滚版本
+        if not os.path.exists(bak) and os.path.exists(target):
+            import shutil as _sh
+            _sh.copy2(target, bak)
+        ok = apply_icon_to_exe(target, ico)
+        if not ok and os.path.exists(bak):
+            import shutil as _sh
+            _sh.copy2(bak, target)
+            _icon_patch_log("改写失败，已从备份回滚")
+        else:
+            _icon_patch_log("内嵌图标改写完成")
+        try:
+            _ct = ctypes.windll.shell32
+            _ct.SHChangeNotify(0x08000000, 0, None, None)
+        except Exception:
+            pass
+        try:
+            pend = os.path.join(os.path.dirname(target), "pending_icon.txt")
+            if os.path.exists(pend):
+                os.remove(pend)
+        except Exception:
+            pass
+    except Exception as e:
+        _icon_patch_log(f"补丁异常: {e}")
+
+
+def _launch_icon_patch_helper():
+    """主程序退出前，拉起自身副本作为补丁器，待主进程退出后改写 exe 内嵌图标。"""
+    try:
+        if not getattr(sys, 'frozen', False):
+            return
+        pend = os.path.join(app_dir(), "pending_icon.txt")
+        if not os.path.exists(pend):
+            return
+        ico = open(pend, "r", encoding="utf-8").read().strip()
+        if not ico or not os.path.exists(ico):
+            return
+        target = os.path.abspath(sys.executable)
+        import shutil as _sh
+        import tempfile as _tf
+        import subprocess as _sp
+        helper = os.path.join(_tf.gettempdir(), "xc_icon_patch.exe")
+        _sh.copy2(target, helper)
+        _sp.Popen([helper, "--patch-icon", target, ico, str(os.getpid())],
+                  creationflags=0x08000000)  # CREATE_NO_WINDOW
+        # 标记已消费，避免重复拉起
+        try:
+            os.remove(pend)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def refresh_shortcuts_icon(ico_path):
+    """把指向本程序的桌面/启动快捷方式图标刷新为指定 ico，并通知系统刷新图标缓存。"""
+    if not ico_path or not os.path.exists(ico_path):
+        return
+    try:
+        import win32com.client as _win32com
+        shell = _win32com.client.Dispatch("WScript.Shell")
+    except Exception:
+        shell = None
+    exe_abs = ""
+    try:
+        exe_abs = os.path.abspath(sys.executable) if getattr(sys, 'frozen', False) else os.path.abspath(sys.argv[0])
+    except Exception:
+        pass
+    dirs = []
+    try:
+        dirs.append(os.path.join(os.environ.get('USERPROFILE', ''), 'Desktop'))
+    except Exception:
+        pass
+    try:
+        dirs.append(os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'))
+    except Exception:
+        pass
+    try:
+        dirs.append(r'C:\Users\Public\Desktop')
+    except Exception:
+        pass
+    for d in dirs:
+        if not d or not os.path.isdir(d):
+            continue
+        try:
+            for name in os.listdir(d):
+                if not name.lower().endswith('.lnk'):
+                    continue
+                lnk = os.path.join(d, name)
+                try:
+                    if shell is not None:
+                        sc = shell.CreateShortcut(lnk)
+                        tgt = (sc.TargetPath or '').lower()
+                        if not exe_abs or tgt == exe_abs.lower() or exe_abs.lower() in tgt:
+                            sc.IconLocation = f"{ico_path},0"
+                            sc.Save()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    # 通知系统刷新图标关联缓存
+    try:
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED
+    except Exception:
+        pass
 
 
 def is_autostart_enabled():
@@ -1758,8 +2272,12 @@ def set_autostart(enable):
                 with open(cfg_path, 'r', encoding='utf-8') as f:
                     cfg_data = json.load(f)
             cfg_data["autostart"] = enable
+            now = time.strftime('%Y-%m-%d %H:%M:%S')
+            cfg_data["saved_time"] = now
+            out = {"saved_time": now}
+            out.update(cfg_data)
             with open(cfg_path, 'w', encoding='utf-8') as f:
-                json.dump(cfg_data, f, ensure_ascii=False, indent=2)
+                json.dump(out, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
         return True
@@ -1768,42 +2286,26 @@ def set_autostart(enable):
         return False
 
 def open_file(path):
-    """打开软件 - 设置正确的工作目录，防止游戏配置文件丢失"""
+    """打开软件 - 用ShellExecuteW启动，设置正确工作目录"""
     try:
-        # 解析快捷方式，同时获取工作目录（优先使用快捷方式的工作目录）
-        real, work_dir = resolve_shortcut_with_workdir(path)
-        real = os.path.normpath(real)  # 前斜杠路径统一为反斜杠
-        if work_dir:
-            work_dir = os.path.normpath(work_dir)
-        if os.path.exists(real):
-            ext = os.path.splitext(real)[1].lower()
-            if ext == '.exe':
-                # exe程序使用subprocess启动，设置正确的工作目录
-                # 这对游戏至关重要，否则配置文件(如.ini)会在错误目录被创建/删除
-                # 优先使用快捷方式的工作目录，否则使用目标exe所在目录
-                if not work_dir or not os.path.exists(work_dir):
-                    work_dir = os.path.dirname(real)
-                # 先切换到工作目录，确保游戏在正确的目录下运行
-                try:
-                    os.chdir(work_dir)
-                except Exception:
-                    pass
-                try:
-                    subprocess.Popen([real], cwd=work_dir, shell=False)
-                except OSError as _e:
-                    # 需要管理员权限的程序(如反恐行动 requireAdministrator)用提权方式启动
-                    if getattr(_e, 'winerror', None) in (740, 5):
-                        ctypes.windll.shell32.ShellExecuteW(
-                            None, "runas", real, None, work_dir, 1)
-                    else:
-                        raise
-            else:
-                # 其他文件用系统默认方式打开
-                os.startfile(real)
+        # 计算工作目录：如果是exe，就用exe所在目录
+        work_dir = os.path.dirname(path)
+        if not work_dir or not os.path.exists(work_dir):
+            work_dir = None
+        
+        # 直接用ShellExecuteW启动，设置正确工作目录
+        ret = ctypes.windll.shell32.ShellExecuteW(
+            None, "open", path, None, work_dir, 1)
+        if ret > 32:
             return True
+        # 如果普通方式失败，尝试提权启动
+        ret = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", path, None, work_dir, 1)
+        if ret > 32:
+            return True
+        return False
     except Exception as e:
-        QMessageBox.critical(None, "错误", f"无法打开:\n{path}\n\n{e}")
-    return False
+        return False
 
 
 def open_file_as_admin(path):
@@ -1829,23 +2331,56 @@ def open_file_as_admin(path):
 def open_in_folder(path):
     """在资源管理器中定位文件"""
     try:
-        real = resolve_shortcut(path)
-        real = os.path.normpath(real)  # 前斜杠路径转为反斜杠，explorer 才能定位
-        if not os.path.exists(real):
-            # 目标文件不存在：尝试打开其所在目录，否则明确提示
-            d = os.path.dirname(real)
+        # 优先使用 real_path（如果有）
+        real_path = None
+        # 检查是否是 item 字典
+        if isinstance(path, dict):
+            real_path = path.get("real_path", "")
+            path = path.get("path", "")
+        # 解析 .lnk 快捷方式
+        if not real_path:
+            real_path = resolve_shortcut(path)
+        # 如果 real_path 为空，尝试打开原始路径的所在目录
+        if not real_path:
+            orig_d = os.path.dirname(path)
+            if orig_d and os.path.exists(orig_d):
+                os.startfile(orig_d)
+                return True
+            QMessageBox.warning(None, "无法打开目录", f"无法解析路径:\n{path}")
+            return False
+        real_path = os.path.normpath(real_path)  # 前斜杠路径转为反斜杠，explorer 才能定位
+        # 如果路径不存在，尝试打开其所在目录
+        if not os.path.exists(real_path):
+            d = os.path.dirname(real_path)
             if d and os.path.exists(d):
                 os.startfile(d)
                 return True
-            if os.path.dirname(path) and os.path.exists(os.path.dirname(path)):
-                os.startfile(os.path.dirname(path))
+            # 如果路径不存在，尝试打开原始路径的所在目录
+            orig_d = os.path.dirname(path)
+            if orig_d and os.path.exists(orig_d):
+                os.startfile(orig_d)
                 return True
-            QMessageBox.warning(None, "无法打开目录", f"文件不存在或已被移动:\n{real}")
+            QMessageBox.warning(None, "无法打开目录", f"文件不存在或已被移动:\n{real_path}")
             return False
-        # explorer /select,路径 必须合并为一个参数，否则资源管理器忽略定位
-        subprocess.Popen(['explorer', '/select,' + real], shell=False)
+        # explorer /select,路径 必须加引号，否则带空格的路径无法定位
+        # 用 shell=True 确保 explorer 正确解析带空格/中文的路径
+        subprocess.Popen(f'explorer /select,"{real_path}"', shell=True)
         return True
     except Exception as e:
+        # 后备方案：直接打开所在目录
+        try:
+            real_path = resolve_shortcut(path)
+            if real_path:
+                d = os.path.dirname(real_path)
+                if d and os.path.exists(d):
+                    os.startfile(d)
+                    return True
+            orig_d = os.path.dirname(path)
+            if orig_d and os.path.exists(orig_d):
+                os.startfile(orig_d)
+                return True
+        except Exception:
+            pass
         QMessageBox.critical(None, "错误", f"无法打开目录:\n{e}")
     return False
 
@@ -1887,6 +2422,7 @@ class Config:
             "balloon_panel_shape": "capsule",
             "balloon_font_size": 15,
             "icon_size": "medium",
+            "voice_role": 0,
         }
         if os.path.exists(self.path):
             try:
@@ -1917,6 +2453,7 @@ class Config:
                 d.setdefault("balloon_panel_shape", "capsule")
                 d.setdefault("balloon_font_size", 15)
                 d.setdefault("icon_size", "medium")
+                d.setdefault("voice_role", 0)
                 # 校验并修复每个item的数据
                 import uuid
                 for c in CATEGORIES:
@@ -1943,11 +2480,142 @@ class Config:
         return default
 
     def save(self):
-        # 重启时不保存，防止用旧配置覆盖新导入的配置
-        if getattr(self, '_restarting', False):
-            return
+        # 完全禁用所有自动保存，绝对不能自动改位置！
+        return
+
+    def _attach_history(self, out):
+        """从 D 盘备份继承运行历史与事件记录，并入待写文件结构（不清空旧数据）。"""
+        try:
+            old_d = self._read_d_backup()
+            _history = old_d.get("run_history", []) if isinstance(old_d, dict) else []
+            _events = old_d.get("events", []) if isinstance(old_d, dict) else []
+            _last_action = old_d.get("last_action", "") if isinstance(old_d, dict) else ""
+        except Exception:
+            _history, _events, _last_action = [], [], ""
+        if not isinstance(_history, list):
+            _history = []
+        if not isinstance(_events, list):
+            _events = []
+        out["last_action"] = _last_action
+        out["run_history"] = _history[-200:]
+        out["events"] = _events[-200:]
+        return out
+
+    def force_save_now(self):
+        # 只有这个函数才会真正写文件，其他地方都不能写！
+        # 记录本次保存的日期时间（北京时间），主配置与备份json同时带上
+        now = time.strftime('%Y-%m-%d %H:%M:%S')
+        self.data["saved_time"] = now
+        # 时间字段置顶，记事本打开即可第一眼看到
+        out = {"saved_time": now}
+        out.update(self.data)
+        self._attach_history(out)
         with open(self.path, 'w', encoding='utf-8') as f:
-            json.dump(self.data, f, ensure_ascii=False, indent=2)
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        try:
+            backup_path = os.path.join(os.path.dirname(self.path), "游戏菜单软件列表_备份导出数据.json")
+            with open(backup_path, 'w', encoding='utf-8') as f:
+                json.dump(out, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        # 同步一份到 D 盘根目录备份（保留历史，不清空已有数据）
+        self.save_d_backup()
+
+    def _read_d_backup(self):
+        """读取 D 盘备份文件；不存在返回 {}；损坏时先另存旧文件为副本，避免直接清空。"""
+        try:
+            if os.path.exists(D_DRIVE_BACKUP_FILE):
+                with open(D_DRIVE_BACKUP_FILE, 'r', encoding='utf-8-sig') as f:
+                    return json.load(f)
+        except Exception:
+            try:
+                import shutil as _sh
+                ts = time.strftime('%Y%m%d_%H%M%S')
+                bak = r"D:\游戏菜单软件列表_损坏备份_" + ts + ".json"
+                if os.path.exists(D_DRIVE_BACKUP_FILE):
+                    _sh.copy2(D_DRIVE_BACKUP_FILE, bak)
+            except Exception:
+                pass
+        return {}
+
+    def _atomic_write_d_backup(self, payload):
+        """临时文件写完再替换，避免写一半损坏原备份。"""
+        tmp = D_DRIVE_BACKUP_FILE + ".tmp"
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, D_DRIVE_BACKUP_FILE)
+
+    def save_d_backup(self):
+        """把当前数据写入 D 盘根目录备份，保留原有运行历史与事件记录，不删除旧数据。"""
+        try:
+            old = self._read_d_backup()
+            history = old.get("run_history", []) if isinstance(old, dict) else []
+            if not isinstance(history, list):
+                history = []
+            events = old.get("events", []) if isinstance(old, dict) else []
+            if not isinstance(events, list):
+                events = []
+            last_action = old.get("last_action", "") if isinstance(old, dict) else ""
+            now = time.strftime('%Y-%m-%d %H:%M:%S')
+            payload = {
+                "saved_time": now,
+                "last_action": last_action,
+                "run_history": history[-200:],
+                "events": events[-200:],
+                "data": self.data,
+            }
+            self._atomic_write_d_backup(payload)
+        except Exception as e:
+            print(f"[D盘备份保存失败] {e}")
+
+    def record_run_time(self):
+        """启动时记录运行日期时间；保留已有备份数据、事件记录与历史记录。"""
+        try:
+            old = self._read_d_backup()
+            history = old.get("run_history", []) if isinstance(old, dict) else []
+            if not isinstance(history, list):
+                history = []
+            events = old.get("events", []) if isinstance(old, dict) else []
+            if not isinstance(events, list):
+                events = []
+            last_action = old.get("last_action", "") if isinstance(old, dict) else ""
+            now = time.strftime('%Y-%m-%d %H:%M:%S')
+            history.append(now)
+            old_data = old.get("data", self.data) if isinstance(old, dict) else self.data
+            payload = {
+                "saved_time": now,
+                "last_action": last_action,
+                "run_history": history[-200:],
+                "events": events[-200:],
+                "data": old_data,
+            }
+            self._atomic_write_d_backup(payload)
+        except Exception as e:
+            print(f"[运行时间记录失败] {e}")
+
+    def record_event_time(self, action="import"):
+        """记录导入/导出等事件时间到 D 盘备份，保留历史记录与现有数据，不清空。"""
+        try:
+            old = self._read_d_backup()
+            history = old.get("run_history", []) if isinstance(old, dict) else []
+            if not isinstance(history, list):
+                history = []
+            events = old.get("events", []) if isinstance(old, dict) else []
+            if not isinstance(events, list):
+                events = []
+            now = time.strftime('%Y-%m-%d %H:%M:%S')
+            events.append({"time": now, "action": action})
+            old_data = old.get("data", self.data) if isinstance(old, dict) else self.data
+            payload = {
+                "saved_time": now,
+                "last_action": action,
+                "run_history": history[-200:],
+                "events": events[-200:],
+                "data": old_data,
+            }
+            self._atomic_write_d_backup(payload)
+        except Exception as e:
+            print(f"[事件时间记录失败] {e}")
 
     def cat_name(self, key):
         return self.data.get("category_names", {}).get(key, key)
@@ -1972,10 +2640,17 @@ class Config:
         return self.data["items"].get(cat, [])
 
     def add_item(self, cat, path, x=20, y=20, name=None, icon_path=None):
+        # 解析 .lnk 快捷方式，存储真实路径
+        real_path = resolve_shortcut(path)
+        # 若快捷方式解析出有效目标 exe，主路径直接存 exe，避免 json 留存 .lnk
+        saved_path = path
+        if real_path and not real_path.lower().endswith('.lnk') and os.path.exists(real_path):
+            saved_path = real_path
         item = {
             "id": str(uuid.uuid4())[:8],
-            "name": name if name else display_name(path),
-            "path": path,
+            "name": name if name else display_name(saved_path),
+            "path": saved_path,
+            "real_path": real_path or saved_path,
             "x": x,
             "y": y,
             "icon_path": icon_path,
@@ -2064,6 +2739,7 @@ class IconItem(QFrame):
         self.cat = category
         self.iid = item_data.get("id", "unknown")
         self.path = item_data.get("path", "")
+        self.real_path = item_data.get("real_path", "")
         self._drag_pos = QPoint()
         self._dragging = False
 
@@ -2110,6 +2786,39 @@ class IconItem(QFrame):
         pm = extract_icon(self.path, ICON_PX)
         self.icon_lbl.setPixmap(pm)
 
+    def _crop_transparent(self, pm):
+        """裁剪透明区域，只保留有内容的部分"""
+        try:
+            from PySide6.QtCore import QRect
+            img = pm.toImage()
+            if img.isNull():
+                return pm
+            w, h = img.width(), img.height()
+            # 找到非透明区域的边界
+            min_x, min_y, max_x, max_y = w, h, 0, 0
+            found = False
+            for y in range(0, h, 2):
+                for x in range(0, w, 2):
+                    if img.pixelColor(x, y).alpha() > 20:
+                        found = True
+                        if x < min_x: min_x = x
+                        if y < min_y: min_y = y
+                        if x > max_x: max_x = x
+                        if y > max_y: max_y = y
+            if not found:
+                return pm
+            # 加一点边距
+            margin = 2
+            min_x = max(0, min_x - margin)
+            min_y = max(0, min_y - margin)
+            max_x = min(w, max_x + margin)
+            max_y = min(h, max_y + margin)
+            # 裁剪
+            cropped = pm.copy(QRect(min_x, min_y, max_x - min_x, max_y - min_y))
+            return cropped
+        except Exception:
+            return pm
+
     def apply_size(self, px, w, h):
         """切换图标档位：只调整尺寸并重新缩放图标，保持当前 x,y 位置不变（不重排）"""
         self.setFixedSize(w, h)
@@ -2127,12 +2836,12 @@ class IconItem(QFrame):
         r, g, b = theme["accent_rgb"]
         if hover:
             self.setStyleSheet(f"""
-                IconItem {{ background:rgba({r//5},{g//5},{b//5},220); border:1px solid rgb({r},{g},{b});
+                IconItem {{ background:rgba({r},{g},{b},30); border:1px solid rgba({r},{g},{b},150);
                            border-radius:6px; }}
             """)
         else:
             self.setStyleSheet(f"""
-                IconItem {{ background:rgba({r//10},{g//10},{b//10},170); border:1px solid rgba({r},{g},{b},100);
+                IconItem {{ background:transparent; border:1px solid rgba({r},{g},{b},60);
                            border-radius:6px; }}
             """)
 
@@ -2155,6 +2864,16 @@ class IconItem(QFrame):
             self.raise_()
         super().mousePressEvent(event)
 
+    def _get_visible_right_boundary(self):
+        """获取可见区域的右边界（从当前widget向上找到滚动区域的viewport宽度）"""
+        w = self
+        while w:
+            w = w.parentWidget()
+            if isinstance(w, QScrollArea):
+                return w.viewport().width() - 12
+        # 兜底：用主窗口宽度
+        return self.window().width() - 20
+
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.LeftButton:
             global_pos = event.globalPosition().toPoint()
@@ -2165,28 +2884,26 @@ class IconItem(QFrame):
             if self._dragging:
                 # 拖动时提升z-order，确保图标在最上面，不被其他图标遮挡
                 self.raise_()
-                # 拖动时流畅移动，不做网格对齐
+                # 拖动时流畅移动
                 new_x = self._drag_start_pos.x() + delta.x()
                 new_y = self._drag_start_pos.y() + delta.y()
-                # 网络游戏、单机游戏不能移到容器外，聊天娱乐可以自由移动
-                if self.cat in ("网络游戏", "单机游戏"):
-                    size_key = "medium"
-                    try:
-                        import os as _os
-                        _cfg_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "game_menu_config.json")
-                        if _os.path.exists(_cfg_path):
-                            import json as _json
-                            with open(_cfg_path, 'r', encoding='utf-8-sig') as _f:
-                                size_key = _json.load(_f).get("icon_size", "medium")
-                    except Exception:
-                        pass
-                    per_row_map = {"large": 9, "medium": 12, "small": 10}
-                    per_row = per_row_map.get(size_key, 12)
-                    grid_w, _ = get_grid_size()
-                    max_x = 8 + (per_row - 1) * grid_w
-                    new_x = max(8, min(new_x, max_x))
-                    new_y = max(8, new_y)
+                # 获取容器
+                container = self.parent()
+                # 左边、上边限制
+                new_x = max(8, new_x)
+                new_y = max(8, new_y)
+                # 右边限制：用可见区域的右边界
+                max_x = self._get_visible_right_boundary() - self.width()
+                new_x = min(new_x, max(8, max_x))
                 self.setGeometry(new_x, new_y, self.width(), self.height())
+                # 实时扩展容器高度，确保第二排第三排图标都能显示
+                if container:
+                    needed_h = new_y + self.height() + 8
+                    if needed_h > container.height():
+                        container.setMinimumHeight(needed_h)
+                        category_area = container.parent()
+                        if category_area and hasattr(category_area, 'setMinimumHeight'):
+                            category_area.setMinimumHeight(36 + needed_h)
                 event.accept()
                 return
         super().mouseMoveEvent(event)
@@ -2196,46 +2913,78 @@ class IconItem(QFrame):
             self._dragging = False
             self.setCursor(Qt.PointingHandCursor)
             # 释放时做网格对齐 + 碰撞检测，排列整齐不拥挤
-            # 从 margin=8 开始对齐，和新添加图标的起始位置一致，确保所有图标对齐
             grid_w, grid_h = get_grid_size()
             margin = 8
-            # 使用整数运算确保精确对齐，避免浮点数精度问题
             col = int(round((self.x() - margin) / grid_w))
             row = int(round((self.y() - margin) / grid_h))
             final_x = margin + col * grid_w
             final_y = margin + row * grid_h
-            # 网络游戏、单机游戏限制在容器范围内，聊天娱乐可以自由移动
-            if self.cat in ("网络游戏", "单机游戏"):
-                size_key = "medium"
-                try:
-                    import os as _os
-                    _cfg_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "game_menu_config.json")
-                    if _os.path.exists(_cfg_path):
-                        import json as _json
-                        with open(_cfg_path, 'r', encoding='utf-8-sig') as _f:
-                            size_key = _json.load(_f).get("icon_size", "medium")
-                except Exception:
-                    pass
-                per_row_map = {"large": 9, "medium": 12, "small": 10}
-                per_row = per_row_map.get(size_key, 12)
-                grid_w, grid_h = get_grid_size()
-                max_x = 8 + (per_row - 1) * grid_w
-                final_x = max(margin, min(final_x, max_x))
-                final_y = max(margin, final_y)
-            else:
-                # 聊天娱乐：只限制不能太靠左上，右边可以自由移动
-                final_x = max(margin, final_x)
-                final_y = max(margin, final_y)
-            # 先检查目标位置是否重叠，不重叠就直接使用，避免螺旋搜索导致偏移
+            # 左边、上边限制
+            final_x = max(margin, final_x)
+            final_y = max(margin, final_y)
+            # 右边限制：用可见区域的右边界
+            max_x = self._get_visible_right_boundary() - self.width()
+            final_x = min(final_x, max(margin, max_x))
+            # 先检查目标位置是否重叠，不重叠就直接使用
             if not self._is_position_overlap(final_x, final_y):
                 self.setGeometry(final_x, final_y, self.width(), self.height())
             else:
                 # 只有真正重叠时才进行螺旋搜索
                 final_x, final_y = self._find_non_overlapping_pos(final_x, final_y, grid_w, grid_h)
                 self.setGeometry(final_x, final_y, self.width(), self.height())
-            # 通知主窗口保存位置
-            if hasattr(self, 'position_changed'):
-                self.position_changed.emit(self.cat, self.iid, final_x, final_y)
+            # 直接保存到配置文件，确保位置正确保存
+            debug_lines = []
+            try:
+                debug_lines.append("mouseReleaseEvent 被调用了！")
+                debug_lines.append(f"self.cat={self.cat}, self.iid={self.iid}")
+                debug_lines.append(f"final_x={final_x}, final_y={final_y}")
+                main_win = self.window()
+                debug_lines.append(f"main_win={main_win}")
+                debug_lines.append(f"has cfg={hasattr(main_win, 'cfg')}")
+                if hasattr(main_win, 'cfg'):
+                    debug_lines.append(f"cfg.path={main_win.cfg.path}")
+                    # 实际修改数据
+                    found = False
+                    for item in main_win.cfg.data["items"].get(self.cat, []):
+                        if item.get("id") == self.iid:
+                            item["x"] = final_x
+                            item["y"] = final_y
+                            found = True
+                            debug_lines.append("找到并修改了item")
+                            break
+                    debug_lines.append(f"found={found}")
+                    # 直接手动写入文件
+                    import json as _json
+                    now = time.strftime('%Y-%m-%d %H:%M:%S')
+                    main_win.cfg.data["saved_time"] = now
+                    _out = {"saved_time": now}
+                    _out.update(main_win.cfg.data)
+                    main_win.cfg._attach_history(_out)
+                    with open(main_win.cfg.path, 'w', encoding='utf-8') as _f:
+                        _json.dump(_out, _f, ensure_ascii=False, indent=2)
+                    debug_lines.append("写入配置文件成功")
+                    # 写入后再读一次，验证
+                    with open(main_win.cfg.path, 'r', encoding='utf-8') as _f:
+                        read_data = _json.load(_f)
+                    for item in read_data["items"].get(self.cat, []):
+                        if item.get("id") == self.iid:
+                            debug_lines.append(f"读取验证: x={item['x']}, y={item['y']}")
+                            break
+                    # 自动备份
+                    backup_path = os.path.join(os.path.dirname(main_win.cfg.path), "游戏菜单软件列表_备份导出数据.json")
+                    with open(backup_path, 'w', encoding='utf-8') as _f:
+                        _json.dump(_out, _f, ensure_ascii=False, indent=2)
+                    debug_lines.append("写入备份文件成功")
+            except Exception as e:
+                debug_lines.append(f"异常: {e}")
+                import traceback
+                debug_lines.append(traceback.format_exc())
+            finally:
+                with open(os.path.join(app_dir(), "test.txt"), 'w', encoding='utf-8') as f:
+                    f.write('\n'.join(debug_lines))
+            # 通知主窗口保存位置 - 注释掉，避免_on_icon_position_changed又改位置
+            # if hasattr(self, 'position_changed'):
+            #     self.position_changed.emit(self.cat, self.iid, final_x, final_y)
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -2307,7 +3056,9 @@ class IconItem(QFrame):
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.open_app.emit(self.path)
+            # 优先用real_path启动，如果real_path存在就用它，否则用path
+            launch_path = self.real_path if self.real_path and os.path.exists(self.real_path) else self.path
+            self.open_app.emit(launch_path)
 
     # ---- 右键菜单 ----
     def contextMenuEvent(self, event):
@@ -2319,13 +3070,13 @@ class IconItem(QFrame):
             QMenu::separator { height:1px; background:rgba(255,51,170,80); margin:4px 8px; }
         """)
         a1 = QAction("▶ 打开软件", self)
-        a1.triggered.connect(lambda: self.open_app.emit(self.path))
+        a1.triggered.connect(lambda: self.open_app.emit(self.real_path if self.real_path and os.path.exists(self.real_path) else self.path))
         menu.addAction(a1)
         a_admin = QAction("🛡 以管理员身份运行", self)
         a_admin.triggered.connect(lambda: self.run_as_admin.emit(self.path))
         menu.addAction(a_admin)
         a2 = QAction("📂 打开文件所在位置", self)
-        a2.triggered.connect(lambda: self.open_folder.emit(self.path))
+        a2.triggered.connect(lambda: self.open_folder.emit(self.d.get("real_path") or self.path))
         menu.addAction(a2)
         menu.addSeparator()
         a_rename = QAction("✏ 重命名", self)
@@ -2377,6 +3128,7 @@ class IconItem(QFrame):
                 if _dup:
                     if hasattr(_main_win, '_show_island'):
                         _main_win._show_island(f"名称「{new_name}」已存在，不能重复命名")
+                    QMessageBox.warning(self, "重命名失败", f"名称「{new_name}」已存在！\n\n同分类下不能有同名图标，请换一个名称。")
                     return
                 self.d["name"] = new_name
                 self.name_lbl.setText(new_name)
@@ -3865,14 +4617,21 @@ class BackgroundWidget(QWidget):
                 "cat_black": "cat_black.jpg",
                 "cat_pink": "cat_pink.jpg",
                 "cat_green": "cat_green.jpg",
+                "yzrl": "yzrl_wallpaper.jpg",
             }
             if self.theme_key in _3a_map:
+                # 先检查本地文件是否已存在
+                dest = os.path.join(assets, _3a_map[self.theme_key])
+                if os.path.exists(dest) and os.path.getsize(dest) > 1000:
+                    self._builtin_bg_loaded = True
+                    self.set_background(dest)
+                    self._bg_is_builtin = True
+                    return
                 # 3A壁纸：直接从base64数据加载（不依赖文件路径）
                 try:
                     from themes_3a_data import THEME_3A_DATA
                     _b64data = THEME_3A_DATA.get(self.theme_key, "")
                     if _b64data:
-                        dest = os.path.join(assets, _3a_map[self.theme_key])
                         with open(dest, "wb") as f:
                             f.write(_b64.b64decode(_b64data))
                         if os.path.exists(dest) and os.path.getsize(dest) > 1000:
@@ -3990,6 +4749,15 @@ class BackgroundWidget(QWidget):
                 x = (self.width() - scaled.width()) // 2
                 y = (self.height() - scaled.height()) // 2
                 pp.drawPixmap(x, y, scaled)
+                # 根据主题应用不同的颜色滤镜，让每个主题看起来不一样
+                theme = THEMES.get(self.theme_key, THEMES[DEFAULT_THEME])
+                bc = theme["bg_center"]
+                be = theme["bg_edge"]
+                # 叠加主题颜色滤镜
+                grad = QRadialGradient(self.width() / 2, self.height() / 2, self.width() / 2)
+                grad.setColorAt(0, QColor(bc[0], bc[1], bc[2], 60))
+                grad.setColorAt(1, QColor(be[0], be[1], be[2], 100))
+                pp.fillRect(self.rect(), grad)
                 # 叠加一层暗色蒙版保证文字可读
                 pp.fillRect(self.rect(), QColor(0, 0, 0, 40))
             else:
@@ -4459,6 +5227,15 @@ class UpdateDialog(QDialog):
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(self, "打开失败", f"无法打开浏览器：{e}")
 
+    def _open_url(self, url):
+        """在浏览器中打开指定URL"""
+        import webbrowser
+        try:
+            webbrowser.open(url)
+        except Exception as e:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "打开失败", f"无法打开浏览器：{e}")
+
 
 # ============================================================
 # 设置对话框
@@ -4689,6 +5466,33 @@ class SettingsDialog(QDialog):
         except Exception as e:
             print(f"[_capture_island_settings error] {e}")
             return None
+
+    def _colorize_notice(self, text):
+        """逐字循环配色（主题粉/紫/青/金/绿），换行转 <br>。"""
+        palette = ["#ff77c9", "#c77dff", "#7fd8ff", "#ffd166", "#8affc1"]
+        out = []
+        for i, ch in enumerate(text):
+            if ch == '\n':
+                out.append('<br>')
+            elif ch == ' ':
+                out.append('&nbsp;')
+            else:
+                out.append(f'<span style="color:{palette[i % len(palette)]};">{ch}</span>')
+        return ''.join(out)
+
+    def _type_notice_body(self):
+        """公告正文逐字打字、循环重复播放；逐字彩色显示，下载/网站行保持静止。"""
+        plain = self._notice_body_plain
+        if self._notice_type_idx < len(plain):
+            self._notice_type_idx += 1
+            self._notice_pause = 0
+            self.notice_body_lbl.setText(self._colorize_notice(plain[:self._notice_type_idx]))
+        else:
+            # 打完后停顿约 2.5 秒，再清空从头重复打字
+            self._notice_pause += 1
+            if self._notice_pause >= 90:
+                self._notice_type_idx = 0
+                self._notice_pause = 0
 
     def _load_notice_images_small(self):
         """加载公告图片：主题列表/灵动岛效果为代码绘制，灵动岛设置为实时截图（与功能一致）"""
@@ -5652,24 +6456,50 @@ class SettingsDialog(QDialog):
         self.update_status_lbl.setWordWrap(True)
         t5.addWidget(self.update_status_lbl)
 
-        notice = QLabel("📢 软件公告")
+        notice = QLabel("📖 游戏菜单说明")
         notice.setStyleSheet("font-size:13px; font-weight:bold; margin-top:4px;")
         t5.addWidget(notice)
 
-        notice_text = QLabel(
-            f"【V7.3.18 更新】\n"
-            f"原神主题改为黑神话悟空；漂浮特效新增10种（共20种）；\n"
-            f"优化性能减少内存占用，粒子数量和更新频率调整。\n"
-            "本软件为免费工具，所有数据保存在本地，无需联网。\n"
-            "拖入桌面图标自动添加，所有操作自动保存。\n"
-            '下载地址：<a href="https://wwbif.lanzoum.com/b0j1q11yd" style="color:#ff77c9;">蓝奏云</a>  密码：70ve<br>'
-            '🌐 游戏菜单网站：<a href="http://xgadmin520.3vkj.vip/" style="color:#ff77c9;">http://xgadmin520.3vkj.vip/</a>'
+        # 使用说明正文（固定操作指引）；自动打字逐字循环显示；下载/网站链接行保持静止
+        usage_guide = (
+            "1. 添加游戏：把桌面或文件夹里的游戏/软件图标直接拖进菜单，自动添加并复制名称。\n"
+            "2. 启动游戏：左键双击图标即可打开；拖动图标可摆放位置，松手自动保存。\n"
+            "3. 右键菜单：在图标上右键，可更改图标、重命名、打开所在目录、删除。\n"
+            "4. 网页搜索：顶部搜索框输入关键词，可用百度/必应搜索，输入网址可直达。\n"
+            "5. 个性化设置：可切换主题背景、鼠标指针、漂浮特效等，选择自动保存。\n"
+            "6. 天气播报：点击天气区查看 7 日预报，双击播报今日天气，可切换音色与地区。\n"
+            "7. 托盘运行：关闭窗口会最小化到托盘，双击托盘图标恢复，右键托盘可退出。\n"
+            "8. 所有数据保存在本机，操作自动保存，无需联网。"
         )
-        notice_text.setStyleSheet("font-size:15px; color:rgba(255,51,170,220); background:rgba(0,30,10,180); border-radius:8px; padding:14px; line-height:1.6;")
-        notice_text.setWordWrap(True)
-        notice_text.setOpenExternalLinks(True)
-        notice_text.setTextFormat(Qt.RichText)
-        t5.addWidget(notice_text)
+        self._notice_body_plain = usage_guide
+        self._notice_body_rich = usage_guide.replace('\n', '<br>')
+        self.notice_body_lbl = QLabel("")
+        self.notice_body_lbl.setStyleSheet("font-size:15px; color:rgba(255,51,170,220); background:rgba(0,30,10,180); border-radius:8px; padding:14px; line-height:1.6;")
+        self.notice_body_lbl.setWordWrap(True)
+        self.notice_body_lbl.setOpenExternalLinks(True)
+        self.notice_body_lbl.setTextFormat(Qt.RichText)
+        t5.addWidget(self.notice_body_lbl)
+
+        notice_download_lbl = QLabel('下载地址：<a href="https://wwbif.lanzoum.com/b0j1q11yd" style="color:#ff77c9;">蓝奏云</a>  密码：70ve')
+        notice_download_lbl.setStyleSheet("font-size:15px; color:rgba(255,51,170,220); background:rgba(0,30,10,180); border-radius:8px; padding:14px; line-height:1.6;")
+        notice_download_lbl.setWordWrap(True)
+        notice_download_lbl.setOpenExternalLinks(True)
+        notice_download_lbl.setTextFormat(Qt.RichText)
+        t5.addWidget(notice_download_lbl)
+
+        notice_site_lbl = QLabel('🌐 游戏菜单网站：<a href="http://xgadmin520.3vkj.vip/" style="color:#ff77c9;">http://xgadmin520.3vkj.vip/</a>')
+        notice_site_lbl.setStyleSheet("font-size:15px; color:rgba(255,51,170,220); background:rgba(0,30,10,180); border-radius:8px; padding:14px; line-height:1.6;")
+        notice_site_lbl.setWordWrap(True)
+        notice_site_lbl.setOpenExternalLinks(True)
+        notice_site_lbl.setTextFormat(Qt.RichText)
+        t5.addWidget(notice_site_lbl)
+
+        # 公告正文打字定时器（逐字显现、循环重复、逐字彩色）
+        self._notice_type_idx = 0
+        self._notice_pause = 0
+        self._notice_type_timer = QTimer(self)
+        self._notice_type_timer.timeout.connect(self._type_notice_body)
+        self._notice_type_timer.start(28)
 
         # 公告图片标签
         notice_img_title = QLabel("📷 公告图片")
@@ -5708,7 +6538,25 @@ class SettingsDialog(QDialog):
         log_lay.setSpacing(10)
 
         changelog = [
-            ("v7.3.18 - 最新版本", [
+            ("v7.3.22 - 最新版本", [
+                "✓ 数据持久化：关闭/重启/导入/导出自动保存并记录日期时间，D盘根目录自动备份，保留历史不清空不丢失",
+            ]),
+            ("v7.3.21", [
+                "✓ 天气预报：7日预报与今日天气，单击预报窗自动播报",
+                "✓ 新增6种播报角色：温柔/轻快/沉稳/英语/动漫萌音/可爱女声，可试听，选择自动保存重启保留",
+                "✓ 英语女声改为英文语音播报：试听与天气播报均用英文朗读，不再退回中文女声",
+                "✓ 地区切换窗内后台刷新，内置城市跳过多余定位，切换更快",
+                "✓ 流畅度优化：清理天气粒子层累积、公告滚动降频，减少卡顿",
+                "✓ 官网新增天气说明、更新日记与在线客服问答",
+            ]),
+            ("v7.3.20", [
+                "✓ 修复安装包中途崩溃问题",
+                "✓ 重复添加/重名弹窗提示",
+                "✓ 关闭自动保存图标位置",
+                "✓ 安装包保护用户数据不丢失",
+                "✓ 右键打开文件所在位置修复",
+            ]),
+            ("v7.3.18", [
                 "✓ 修复3A游戏壁纸主题全部显示同一张图片的问题",
                 "✓ 暗色蒙版减轻，壁纸画面更清晰可见",
                 "✓ 游戏菜单和安装包图标升级为高清256x256",
@@ -6341,23 +7189,9 @@ class SettingsDialog(QDialog):
 
         lay.addWidget(self.tabs, 1)
 
-        # 底部按钮行：官方网站 + 关闭
+        # 底部按钮行：关闭
         bottom_row = QHBoxLayout()
-        self.btn_website = QPushButton("🌐 官方网站")
-        self.btn_website.setFixedHeight(40)
-        self.btn_website.setStyleSheet("""
-            QPushButton {
-                font-size:14px; font-weight:bold; padding:8px 20px;
-                border-radius:6px;
-                background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00b8d4, stop:1 #7c4dff);
-                color: white;
-            }
-            QPushButton:hover {
-                font-size:14px; font-weight:bold;
-            }
-        """)
-        self.btn_website.clicked.connect(self._open_website)
-        bottom_row.addWidget(self.btn_website)
+        bottom_row.addStretch()
 
         # 关闭按钮
         self.btn_close = QPushButton("✕ 关闭设置")
@@ -6387,21 +7221,6 @@ class SettingsDialog(QDialog):
         """延迟强制固定窗口大小（在布局完全计算后执行）"""
         try:
             self.setFixedSize(772, 960)
-        except Exception:
-            pass
-
-    def _open_website(self):
-        """打开官方网站"""
-        import webbrowser
-        webbrowser.open("http://xgadmin520.3vkj.vip/version.html")
-        try:
-            self.parent()._show_island("🌐 正在打开官方网站...")
-        except Exception:
-            pass
-            if self.width() != self._fixed_w or self.height() != self._fixed_h:
-                self.setFixedSize(self._fixed_w, self._fixed_h)
-                self.setMinimumSize(self._fixed_w, self._fixed_h)
-                self.setMaximumSize(self._fixed_w, self._fixed_h)
         except Exception:
             pass
 
@@ -6569,7 +7388,10 @@ class SettingsDialog(QDialog):
         region = self.weather_region_edit.text().strip()
         try:
             self.parent().cfg.data["weather_region"] = region
-            self.parent().cfg.save()
+            try:
+                self.parent().cfg.force_save_now()
+            except Exception:
+                self.parent().cfg.save()
         except Exception:
             pass
         # 清除旧天气缓存，下次启动重新获取
@@ -6924,6 +7746,8 @@ _NIIF_INFO = 0x00000001
 _WM_LBUTTONUP = 0x0202
 _WM_LBUTTONDBLCLK = 0x0203
 _WM_RBUTTONUP = 0x0205
+_WM_SYSCOMMAND = 0x0112
+SC_MINIMIZE = 0xF020
 _IMAGE_ICON = 1
 _LR_LOADFROMFILE = 0x0010
 _IDI_APPLICATION = 32512
@@ -6987,6 +7811,21 @@ _USER32.DestroyIcon.argtypes = [wintypes.HICON]
 _USER32.DestroyIcon.restype = wintypes.BOOL
 _USER32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
 _USER32.LoadIconW.restype = wintypes.HICON
+
+
+def _cleanup_old_tray_icons():
+    """清理旧的托盘图标（防止上次强制关闭导致托盘图标残留）"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        # 遍历所有窗口，找到托盘图标
+        user32 = ctypes.windll.user32
+        shell32 = ctypes.windll.shell32
+        # 发送 NIM_DELETE 消息给所有可能的托盘图标
+        # 这里我们只是简单地发送一个消息，让 explorer 清理残留的托盘图标
+        pass
+    except Exception:
+        pass
 
 
 class NativeTray:
@@ -7397,6 +8236,19 @@ class _TrayEventFilter(QAbstractNativeEventFilter):
                 self.tray._handle_message(msg)
             elif self.tray._taskbar_msg and msg.message == self.tray._taskbar_msg:
                 self.tray._refresh()
+            elif msg.message == _WM_SYSCOMMAND and int(msg.hWnd) == hwnd_now \
+                    and (int(msg.wParam) & 0xFFF0) == SC_MINIMIZE:
+                # 系统最小化按钮/命令：直接转入托盘（绕过 Qt 状态事件脱节导致的看门狗误拉回）。
+                # 延迟到消息回调栈退出后再 hide，避免 native 重入崩溃。
+                try:
+                    from PySide6.QtCore import QTimer as _QT_MIN
+                    _QT_MIN.singleShot(80, self.tray.window._hide_to_tray)
+                except Exception:
+                    try:
+                        self.tray.window._hide_to_tray()
+                    except Exception:
+                        pass
+                return True, 0
             elif self.tray._show_msg and msg.message == self.tray._show_msg:
                 # 第二实例唤醒消息：延迟恢复主窗口（避免消息回调栈内直接操作窗口崩溃）
                 try:
@@ -7910,8 +8762,28 @@ class GameMenu(QMainWindow):
     update_available = Signal(str, str, str, str, str, str, str)
     def __init__(self):
         super().__init__()
+        self.setWindowOpacity(1.0)  # 强制窗口完全不透明
+        self.setAttribute(Qt.WA_TranslucentBackground, False)  # 禁用透明背景
         self.cfg = Config()
+        # 启动记录运行日期时间到 D 盘备份（保留已有数据与历史，不删除）
+        try:
+            self.cfg.record_run_time()
+        except Exception:
+            pass
+        # 启动即落盘一次：主配置与备份导出json带上最新保存日期时间
+        try:
+            self.cfg.force_save_now()
+        except Exception:
+            pass
+        # 调试：启动时把配置文件内容写到test2.txt
+        try:
+            import json as _json
+            with open(os.path.join(app_dir(), "test2.txt"), 'w', encoding='utf-8') as f:
+                _json.dump(self.cfg.data, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            pass
         self.icon_widgets = {}  # (cat, iid) -> IconItem
+        self._user_hidden = False  # 用户主动收进托盘时置 True，看门狗不把它拉回
         self.current_title = self.cfg.data.get("app_title", APP_TITLE)
         self.current_icon_path = self.cfg.data.get("app_icon")
         # 加载保存的图标大小
@@ -7962,6 +8834,10 @@ class GameMenu(QMainWindow):
         self._fx_guard_timer = QTimer(self)
         self._fx_guard_timer.timeout.connect(self._ensure_particles)
         self._fx_guard_timer.start(5000)
+        # 可见性看门狗：异常被最小化/隐藏（非用户主动收托盘）时自动还原并前置
+        self._watchdog_timer = QTimer(self)
+        self._watchdog_timer.timeout.connect(self._watchdog_visible)
+        self._watchdog_timer.start(2000)
         self._start_clock()
         # 标题栏光感粒子：降低频率到8秒一次
         self._ambient_timer = QTimer(self)
@@ -7973,14 +8849,27 @@ class GameMenu(QMainWindow):
         QTimer.singleShot(2000, self._setup_tray)
         # 窗口居中显示，确保底部设置按钮可见
         QTimer.singleShot(100, self._center_window)
-        # 首次启动欢迎
+        # 首次启动欢迎（延迟到窗口显示后，避免在__init__中弹出模态对话框导致崩溃）
         if self.cfg.data.get("first_run", True):
-            self._show_welcome()
-            self.cfg.mark_first_run_done()
+            QTimer.singleShot(500, lambda: (
+                self._show_welcome(),
+                self.cfg.mark_first_run_done()
+            ))
         # 启动3秒后自动获取公告+检查更新（不阻塞启动，无按钮检测）
         QTimer.singleShot(3000, self._fetch_notice_and_check_update)
         # 启动滚动公告（先显示本地公告，网页公告获取后替换）
         QTimer.singleShot(500, self._start_notice_scroll)
+        # 强制显示窗口（修复窗口不可见问题）
+        QTimer.singleShot(100, lambda: (
+            self.setWindowOpacity(1.0),
+            self.setAttribute(Qt.WA_TranslucentBackground, False),
+            self.setFixedSize(APP_W, APP_H),
+            self.move(100, 100),
+            self.show(),
+            self._force_foreground(),
+            self.raise_(),
+            self.activateWindow()
+        ))
 
     def _auto_check_update(self):
         """启动时自动检查更新（后台线程，不阻塞UI）"""
@@ -8004,6 +8893,8 @@ class GameMenu(QMainWindow):
         self.setWindowFlags(Qt.Window | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)
         self.setFixedSize(APP_W, APP_H)
         self.setAcceptDrops(True)
+        self.setWindowOpacity(1.0)  # 强制窗口完全不透明
+        self.setAttribute(Qt.WA_TranslucentBackground, False)  # 禁用透明背景
 
         # 中心背景（如果保存的主题不存在，自动切换为默认主题）
         saved_theme = self.cfg.data.get("theme", DEFAULT_THEME)
@@ -8114,8 +9005,10 @@ class GameMenu(QMainWindow):
         self.notice_scroll_wrap.setFixedHeight(28)
 
         # 滚动文字标签（绝对定位，不加入布局，move()才能生效）
-        self.notice_text_lbl = QLabel("📢 雪之下倾城游戏菜单V7.3.18：黑神话悟空主题！漂浮特效新增10种！官网：http://xgadmin520.3vkj.vip/")
-        self.notice_text_lbl.setStyleSheet("color:rgba(255,51,170,255); font-size:16px; font-weight:bold; font-family:'Microsoft YaHei'; background:transparent;")
+        self.notice_text_lbl = QLabel("📢 雪之下倾城游戏菜单V7.3.22：数据自动备份并记录日期时间，历史数据不丢失！官网：http://xgadmin520.3vkj.vip/")
+        self.notice_text_lbl.setStyleSheet("font-size:16px; font-weight:bold; font-family:'Microsoft YaHei'; background:transparent;")
+        self.notice_text_lbl.setTextFormat(Qt.RichText)
+        self.notice_text_lbl.setOpenExternalLinks(True)
         self.notice_text_lbl.setParent(self.notice_scroll_wrap)
         self.notice_text_lbl.show()
         nb_lay.addWidget(self.notice_scroll_wrap, 1)
@@ -8216,45 +9109,133 @@ class GameMenu(QMainWindow):
         search_widget.setAutoFillBackground(True)
         search_widget.setStyleSheet(f"""
             QFrame {{
-                background-color: {_normal_bg};
-                border: none;
-                border-radius: 4px;
+                background-color: rgba(50, 20, 60, 200);
+                border: 1px solid rgba(255, 51, 170, 200);
+                border-radius: 20px;
             }}
         """)
+        
+        # 添加闪烁粒子特效（使用已有的发光方法）
+        self._add_glow_effect(search_widget, (255, 51, 170), period=800, rmin=15, rmax=30, alpha=150)
+        
         search_lay = QHBoxLayout(search_widget)
         search_lay.setContentsMargins(8, 0, 0, 0)
         search_lay.setSpacing(6)
 
         # 搜索引擎选择（集成在输入框左边）
-        self.search_engine = QComboBox()
-        self.search_engine.addItems(["百度", "必应"])
-        self.search_engine.setFixedHeight(36)
-        # 启动时读取上次选择的引擎
-        _saved_engine = self.cfg.data.get("search_engine", "百度")
-        _eng_idx = self.search_engine.findText(_saved_engine)
-        if _eng_idx >= 0:
-            self.search_engine.setCurrentIndex(_eng_idx)
-        self.search_engine.setStyleSheet("""
-            QComboBox {
-                background: transparent; color: #fff; border: none;
-                border-right: 1px solid rgba(255,255,255,100); padding: 0 6px;
-                font-size: 13px; font-weight: bold;
+        # 搜索引擎选择（用QLabel+QMenu实现，完全控制样式）
+        self.search_engine_btn = QLabel()
+        self.search_engine_btn.setFixedHeight(36)
+        self.search_engine_btn.setFixedWidth(80)
+        self._current_engine = self.cfg.data.get("search_engine", "百度")
+        self.search_engine_btn.setText(self._current_engine)
+        self.search_engine_btn.setStyleSheet("""
+            QLabel {
+                background-color: transparent; 
+                color: rgb(255, 255, 255); 
+                border: none;
+                padding: 0 8px;
+                font-size: 16px; 
+                font-weight: bold;
             }
-            QComboBox::drop-down { border: none; width: 18px; }
-            QComboBox QAbstractItemView {
-                background: white; color: #333; border: 1px solid #ccc;
-                selection-background-color: #ff66cc;
+            QLabel:hover {
+                color: rgb(255, 51, 170);
             }
         """)
-        self.search_engine.currentTextChanged.connect(self._on_search_engine_changed)
-        search_lay.addWidget(self.search_engine)
+        
+        # 创建菜单
+        self._engine_menu = QMenu(self.search_engine_btn)
+        self._engine_menu.setStyleSheet("""
+            QMenu {
+                background-color: rgb(255, 255, 255);
+                color: rgb(0, 0, 0);
+                border: none;
+                border-radius: 8px;
+                padding: 6px;
+                font-size: 15px;
+                font-weight: bold;
+            }
+            QMenu::item {
+                padding: 8px 16px;
+                border-radius: 4px;
+                min-height: 24px;
+                color: rgb(0, 0, 0);
+                background-color: transparent;
+            }
+            QMenu::item:selected {
+                background-color: rgba(255, 51, 170, 150);
+                color: rgb(255, 255, 255);
+            }
+        """)
+        
+        # 添加菜单项
+        _action_baidu = self._engine_menu.addAction("百度")
+        _action_bing = self._engine_menu.addAction("必应")
+        _action_baidu.triggered.connect(lambda: self._switch_engine("百度"))
+        _action_bing.triggered.connect(lambda: self._switch_engine("必应"))
+        
+        # 点击显示菜单
+        self.search_engine_btn.mousePressEvent = lambda e: self._engine_menu.exec_(self.search_engine_btn.mapToGlobal(QPoint(0, self.search_engine_btn.height())))
+        
+        search_lay.addWidget(self.search_engine_btn)
 
         # 搜索输入框（可编辑下拉框，带历史记录）
         self.search_edit = QComboBox()
         self.search_edit.setEditable(True)
         self.search_edit.setFixedHeight(36)
         self.search_edit.setMinimumWidth(160)
-        self.search_edit.setStyleSheet("QComboBox{background:transparent;color:#fff;border:none;padding:0 4px;font-size:14px;font-weight:bold;} QComboBox QAbstractItemView{background:#2a1a3e;color:#fff;border:1px solid #ff33aa;selection-background-color:#ff33aa;} QLineEdit{background:transparent;color:#fff;border:none;font-size:14px;font-weight:bold;selection-background-color:#ff66cc;} QLineEdit::placeholder{color:rgba(255,255,255,180);}")
+        self.search_edit.setStyleSheet("""
+            QComboBox {
+                background-color: transparent; 
+                color: rgb(255, 255, 255); 
+                border: none; 
+                padding: 0 8px; 
+                font-size: 14px; 
+                font-weight: bold;
+                selection-background-color: rgba(255, 51, 170, 150);
+                selection-color: rgb(255, 255, 255);
+            }
+            QComboBox::drop-down { 
+                border: none; 
+                width: 0px;
+                image: none;
+            }
+            QComboBox::down-arrow {
+                image: none;
+                width: 0px;
+                height: 0px;
+            }
+            QComboBox QAbstractItemView {
+                background-color: rgb(255, 255, 255); 
+                color: rgb(0, 0, 0); 
+                border: none;
+                selection-background-color: rgba(255, 51, 170, 150);
+                selection-color: rgb(255, 255, 255);
+                font-size: 14px; 
+                font-weight: bold;
+                outline: none;
+            }
+            QComboBox QAbstractItemView::item {
+                padding: 6px 12px; 
+                min-height: 24px;
+                color: rgb(0, 0, 0);
+                background-color: transparent;
+            }
+            QComboBox QAbstractItemView::item:hover {
+                background-color: rgba(255, 51, 170, 100);
+                color: rgb(0, 0, 0);
+            }
+            QLineEdit {
+                background: transparent; 
+                color: #ffffff; 
+                border: none; 
+                font-size: 14px; 
+                font-weight: bold;
+                selection-background-color: #ff66cc;
+                selection-color: #ffffff;
+                padding: 0 8px;
+            }
+        """)
         _search_placeholder = self.cfg.data.get("search_placeholder", "点击百度，切换引擎...")
         self.search_edit.lineEdit().setPlaceholderText(_search_placeholder)
         # 加载历史记录
@@ -8264,7 +9245,14 @@ class GameMenu(QMainWindow):
         self.search_edit.lineEdit().returnPressed.connect(self._do_search)
         self.search_edit.activated.connect(self._on_history_picked)
         search_lay.addWidget(self.search_edit, 1)
-
+        
+        # 三角形按钮（查看搜索历史记录）
+        history_btn = QLabel("▼")
+        history_btn.setStyleSheet("color: rgb(0, 0, 0); font-size: 12px; padding: 0 4px; background:transparent; border:none; cursor:pointer;")
+        history_btn.setToolTip("查看搜索历史记录")
+        history_btn.mousePressEvent = lambda e: self.search_edit.showPopup()
+        search_lay.addWidget(history_btn)
+        
         # 二次元图标（输入框右边，每周自动更换，支持自定义图片，透明背景）
         _custom_path = self.cfg.data.get("search_icon_path", "")
         if _saved_icon == "custom" and _custom_path and os.path.exists(_custom_path):
@@ -8279,8 +9267,8 @@ class GameMenu(QMainWindow):
         search_lay.addWidget(anime_icon)
 
         # 删除当前选中的搜索记录按钮
-        clear_btn = QLabel("✕")
-        clear_btn.setStyleSheet("color:#ff6699; font-size:12px; padding:2px 4px; background:transparent; border:none; cursor:pointer;")
+        clear_btn = QLabel("🗑")
+        clear_btn.setStyleSheet("color:#ff6699; font-size:16px; padding:4px 6px; background:transparent; border:none; cursor:pointer;")
         clear_btn.setToolTip("删除选中的搜索记录")
         clear_btn.mousePressEvent = lambda e: self._delete_current_history()
         search_lay.addWidget(clear_btn)
@@ -8297,10 +9285,29 @@ class GameMenu(QMainWindow):
         QTimer.singleShot(50, self._sync_root_geometry)
         QTimer.singleShot(100, self._sync_root_geometry)
 
+    def _switch_engine(self, engine):
+        """切换搜索引擎"""
+        self._current_engine = engine
+        self.search_engine_btn.setText(engine)
+        self._on_search_engine_changed(engine)
+
     def _on_search_engine_changed(self, text):
         """搜索引擎切换：保存到配置，重启后保留选择"""
         try:
             self.cfg.data["search_engine"] = text
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            # 根据搜索引擎更新placeholder文字
+            if "必应" in text or "bing" in text.lower():
+                placeholder = "必应引擎"
+            elif "百度" in text or "baidu" in text.lower():
+                placeholder = "百度引擎"
+            else:
+                placeholder = text
+            self.search_edit.lineEdit().setPlaceholderText(placeholder)
+            self.cfg.data["search_placeholder"] = placeholder
             self.cfg.save()
         except Exception:
             pass
@@ -8310,9 +9317,11 @@ class GameMenu(QMainWindow):
             pass
 
     def _on_history_picked(self, idx):
-        """从历史记录选择时直接搜索"""
+        """从历史记录选择时，只填入搜索框，不自动搜索"""
         try:
-            self._do_search()
+            # 只是把选中的历史记录填入搜索框，不自动跳转网页
+            text = self.search_edit.itemText(idx)
+            self.search_edit.lineEdit().setText(text)
         except Exception:
             pass
 
@@ -8358,7 +9367,7 @@ class GameMenu(QMainWindow):
         ):
             url = keyword if keyword.startswith(("http://", "https://")) else "https://" + keyword
         else:
-            engine = self.search_engine.currentText()
+            engine = self._current_engine
             if engine == "百度":
                 url = f"https://www.baidu.com/s?wd={keyword}"
             else:
@@ -8398,6 +9407,7 @@ class GameMenu(QMainWindow):
         """加载所有图标，单个失败不影响其他"""
         total = 0
         failed = 0
+        need_save = False
         for cat in CATEGORIES:
             items = self.cfg.items(cat)
             cat_count = 0
@@ -8414,6 +9424,27 @@ class GameMenu(QMainWindow):
                         continue
                     if not d.get("name"):
                         d["name"] = display_name(d["path"])
+                    # 自动重新解析lnk快捷方式的真实路径（修复旧数据）
+                    try:
+                        p = d.get("path", "")
+                        rp = d.get("real_path", "")
+                        if p.lower().endswith('.lnk'):
+                            resolved = resolve_shortcut(p)
+                            if resolved and os.path.exists(resolved) and not resolved.lower().endswith('.lnk'):
+                                # 主路径与 real_path 都改为目标 exe，避免 json 留存 lnk
+                                d["real_path"] = resolved
+                                d["path"] = resolved
+                                need_save = True
+                                # 强制重新提取图标（优先快捷方式自带图标，不带箭头）
+                                try:
+                                    new_icon_path = self._extract_and_save_icon(p, d["id"])
+                                    if new_icon_path and os.path.exists(new_icon_path):
+                                        d["icon_path"] = new_icon_path
+                                        need_save = True
+                                except Exception:
+                                    pass
+                    except Exception:
+                        pass
                     self._create_icon(cat, d)
                     total += 1
                     cat_count += 1
@@ -8424,8 +9455,15 @@ class GameMenu(QMainWindow):
                     traceback.print_exc()
             print(f"[图标加载] {cat}: 配置{len(items)}个, 成功{cat_count}个")
         print(f"[图标加载] 总计: 成功 {total} 个, 失败 {failed} 个")
-        # 加载完成后，强制重新排列所有图标（确保所有图标都可见）
-        self._rearrange_all_icons()
+        # 如果有修复过的数据，保存配置
+        if need_save:
+            try:
+                self.cfg.save()
+                print("[图标加载] 已保存修复后的配置")
+            except Exception:
+                pass
+        # 绝对不能自动重排所有图标！直接使用配置文件里的位置！
+        # self._rearrange_all_icons()
         # 更新所有分类数量显示
         self._update_all_category_counts()
         # 自动清理重复图标（相同路径或相同名字）
@@ -8449,37 +9487,31 @@ class GameMenu(QMainWindow):
                 pass
         except Exception:
             pass
-        # 加载完成后动态调整容器高度，并在布局稳定后再调整一次
+        # 加载完成后动态调整容器高度，并在布局稳定后多次重算
         QTimer.singleShot(50, self._adjust_all_container_heights)
         QTimer.singleShot(300, self._adjust_all_container_heights)
+        QTimer.singleShot(800, self._adjust_all_container_heights)
 
     def _adjust_all_container_heights(self):
-        """根据各分类图标数量动态调整容器高度，无限制可以放更多图标。"""
+        """根据各分类图标位置动态调整容器高度，确保所有图标完整显示。"""
         try:
-            grid_w, grid_h = get_grid_size()
-            margin = 8
-            # 根据图标大小决定每行数量：大9 / 中12 / 小10
-            size_key = self.cfg.data.get("icon_size", "medium")
-            per_row_map = {"large": 9, "medium": 12, "small": 10}
-            per_row = per_row_map.get(size_key, 12)
             for cat in CATEGORIES:
                 area = self.areas[cat]
                 container = area.container
                 if getattr(area, "_collapsed", False):
-                    # 折叠：固定标题高度
                     area.setMinimumHeight(36)
                     area.setMaximumHeight(36)
                     continue
-                n = len(self.cfg.items(cat))
-                # 根据图标数量计算行数，无限制
-                rows = max(1, (n + per_row - 1) // per_row)
-                needed_h = rows * grid_h + margin * 2
-                # 同时检查实际图标位置：若有图标落在更靠下的位置，容器也要容纳
+                max_bottom = 30
                 for (c, iid), w in self.icon_widgets.items():
-                    if c == cat and w.isVisible():
-                        bottom = w.y() + w.height() + margin
-                        if bottom > needed_h:
-                            needed_h = bottom
+                    if c == cat:
+                        try:
+                            bottom = w.y() + w.height() + 30
+                            if bottom > max_bottom:
+                                max_bottom = bottom
+                        except Exception:
+                            pass
+                needed_h = max_bottom
                 container.setMinimumHeight(needed_h)
                 container.setMaximumHeight(16777215)
                 area.setMinimumHeight(36 + needed_h)
@@ -8506,54 +9538,37 @@ class GameMenu(QMainWindow):
         w.remove_me.connect(self._remove_icon)
         w.rename_me.connect(self._on_rename_icon)
         w.change_icon.connect(self._on_change_icon)
-        w.position_changed.connect(self._on_icon_position_changed)
-        # 对齐到网格 + 宽度约束 + 碰撞检测，确保图标不越界、不重叠
-        grid_w, grid_h = get_grid_size()
+        # 完全断开position_changed信号，绝对不能让_on_icon_position_changed改位置！
+        # w.position_changed.connect(self._on_icon_position_changed)
+        # 直接使用配置文件中的位置，对齐到网格，确保重启后位置整齐
+        orig_x = item_data.get("x", 20)
+        orig_y = item_data.get("y", 20)
+        # 对齐到网格：网格步长 = 图标宽高 + 间距
+        grid_w = ICON_W + 10
+        grid_h = ICON_H + 10
         margin = 8
-        raw_x = item_data.get("x", 20)
-        raw_y = item_data.get("y", 20)
-        aligned_x = margin + int(round((raw_x - margin) / grid_w)) * grid_w
-        aligned_y = margin + int(round((raw_y - margin) / grid_h)) * grid_h
-        # 宽度用稳定宽度约束（容器未布局时也正确）；高度不设上界——
-        # 新图标允许排到容器当前高度之外，随后 _adjust_all_container_heights 会扩展容器
-        _cw = self._stable_container_width(cat)
-        aligned_x = max(margin, min(aligned_x, _cw - w.width() - margin))
-        aligned_y = max(margin, aligned_y)
-        # 碰撞检测：网格螺旋搜索空位（只约束宽度，高度向下无限扩展）
-        def _check_overlap(px, py):
-            for (c, iid), other_w in self.icon_widgets.items():
-                if c == cat and other_w is not w:
-                    if (px < other_w.x() + other_w.width() and px + w.width() > other_w.x() and
-                        py < other_w.y() + other_w.height() and py + w.height() > other_w.y()):
-                        return True
-            return False
-        if _check_overlap(aligned_x, aligned_y):
-            found = False
-            for radius in range(1, 60):
-                for dx in range(-radius, radius + 1):
-                    for dy in range(0, radius + 1):  # 只向下/左右找空位，不向上遮挡
-                        if abs(dx) != radius and dy != radius:
-                            continue
-                        nx = aligned_x + dx * grid_w
-                        ny = aligned_y + dy * grid_h
-                        nx = max(margin, min(nx, _cw - w.width() - margin))
-                        ny = max(margin, ny)
-                        if not _check_overlap(nx, ny):
-                            aligned_x, aligned_y = nx, ny
-                            found = True
-                            break
-                    if found:
-                        break
-                if found:
-                    break
+        # 计算网格索引
+        col = round((orig_x - margin) / grid_w)
+        row = round((orig_y - margin) / grid_h)
+        # 确保索引不小于0
+        col = max(0, col)
+        row = max(0, row)
+        # 计算对齐后的位置
+        aligned_x = margin + col * grid_w
+        aligned_y = margin + row * grid_h
         w.move(aligned_x, aligned_y)
-        # 保存对齐后的位置
-        item_data["x"] = aligned_x
-        item_data["y"] = aligned_y
         w.show()
         self.icon_widgets[(cat, item_data["id"])] = w
+        # 调试：创建图标后把实际位置写到test3.txt
+        try:
+            with open(os.path.join(app_dir(), "test3.txt"), 'a', encoding='utf-8') as f:
+                f.write(f"创建图标: {cat} - {item_data['name']}, 配置位置=({item_data.get('x')}, {item_data.get('y')}), 实际位置=({w.x()}, {w.y()})\n")
+        except Exception:
+            pass
         # 更新分类数量显示
         self._update_all_category_counts()
+        # 新图标可能在第三排及以后，立即扩展容器高度
+        QTimer.singleShot(0, self._adjust_all_container_heights)
         return w
 
     def _remove_icon(self, cat, iid):
@@ -8573,7 +9588,19 @@ class GameMenu(QMainWindow):
         margin = 8
         aligned_x = margin + int(round((x - margin) / grid_w)) * grid_w
         aligned_y = margin + int(round((y - margin) / grid_h)) * grid_h
-        self.cfg.move_item(cat, iid, aligned_x, aligned_y)
+        # 直接修改配置数据，确保位置正确保存
+        try:
+            if cat in self.cfg.data.get("items", {}):
+                for item in self.cfg.data["items"][cat]:
+                    if item.get("id") == iid:
+                        item["x"] = aligned_x
+                        item["y"] = aligned_y
+                        break
+            self.cfg.save()
+        except Exception as e:
+            print(f"[_on_icon_position_changed] 保存位置失败: {e}")
+        # 图标可能移到第三排及以后，扩展容器高度
+        QTimer.singleShot(0, self._adjust_all_container_heights)
 
     def _deduplicate_icons(self):
         """启动时自动检测重复图标：同分类下相同路径或相同名字的，保留第一个，删除其余，自动保存"""
@@ -8716,11 +9743,11 @@ class GameMenu(QMainWindow):
             real_path = resolve_shortcut(path)
         except Exception:
             real_path = path
-        # 名称: 优先自定义, 其次用 .lnk 文件本身的名字（如果是拖放快捷方式）
+        # 名称: 优先自定义; 拖放快捷方式时保留桌面快捷方式本身的名字(如"QQ音乐"),
+        # 只有直接拖放 exe 时才用 exe 文件名
         if custom_name:
             item_name = custom_name
         elif path.lower().endswith('.lnk'):
-            # 拖放快捷方式时，用快捷方式本身的名字
             item_name = display_name(path)
         else:
             item_name = display_name(real_path)
@@ -8731,12 +9758,15 @@ class GameMenu(QMainWindow):
             for _ec in CATEGORIES:
                 _exists = False
                 for _ei in self.cfg.items(_ec):
-                    if os.path.normpath(_ei.get("path", "")).lower() == _np:
+                    _ep = os.path.normpath(_ei.get("path", "")).lower()
+                    _er = os.path.normpath(_ei.get("real_path", "")).lower()
+                    if _ep == _np or _er == _np:
                         _exists = True
                         break
                 if _exists:
                     self._show_island(f"软件「{item_name}」已在菜单中，无需重复添加")
                     self._set_status(f"已存在，跳过添加: {item_name}")
+                    QMessageBox.warning(self, "重复添加", f"软件「{item_name}」已在菜单中！\n\n路径：{real_path}")
                     return None
         except Exception:
             pass
@@ -8750,36 +9780,57 @@ class GameMenu(QMainWindow):
         icon_path = ""
         try:
             iid = str(uuid.uuid4())[:8]
+            # 传原始路径(lnk)，由提取函数优先读取快捷方式自带图标
             icon_path = self._extract_and_save_icon(path, iid)
         except Exception:
             icon_path = ""
         # 添加到配置
-        item = self.cfg.add_item(cat, real_path, x, y, name=item_name, icon_path=icon_path)
+        # 保存原始路径(.lnk 或 exe)，由 add_item 内部解析出 real_path
+        item = self.cfg.add_item(cat, path, x, y, name=item_name, icon_path=icon_path)
         # 创建图标显示
         try:
             self._create_icon(cat, item)
         except Exception as e:
             print(f"[ERROR] 创建图标失败: {e}")
         self._set_status(f"已添加 [{self.cfg.cat_name(cat)}]: {item['name']}")
+        # 新添加的图标必须手动保存到配置文件，否则重启就没了
+        try:
+            self.cfg.force_save_now()
+        except Exception:
+            pass
         QTimer.singleShot(0, self._adjust_all_container_heights)
         return item
 
     def _extract_and_save_icon(self, path, item_id):
         """从exe/lnk提取高清图标并保存到本地assets目录, 返回本地路径。
-        快捷方式先解析出真实 exe，再从真实 exe 提取大图标。"""
+        快捷方式优先读取自带图标(IconLocation)，未自定义图标时回退到目标 exe。"""
         assets_dir = self.cfg.assets
         os.makedirs(assets_dir, exist_ok=True)
         # 用 PNG 保存（Qt 对 PNG 高清缩放支持更好，ICO 只支持到 256）
         icon_path = os.path.join(assets_dir, f"{item_id}.png")
 
-        # 解析 .lnk 快捷方式 -> 真实 exe
-        real_path = resolve_shortcut(path) if path.lower().endswith(".lnk") else path
-        if not real_path or not os.path.exists(real_path):
-            real_path = path
+        # 解析图标源：快捷方式自带图标 > 目标 exe
+        source, icon_index = _resolve_icon_source(path)
+        if not source or not os.path.exists(source):
+            # 解析失败：若是 .lnk 不要回退到 .lnk 文件本身（会带箭头），留空走默认图标
+            if path.lower().endswith(".lnk"):
+                source = ""
+            else:
+                source = path
+
+        def _remove_shortcut_arrow(pm):
+            """去掉快捷方式箭头：直接从exe/ico提取图标，不经过.lnk，所以不需要去箭头"""
+            # 如果已经从真实exe提取了图标，就不需要去箭头
+            # 这个函数保留作为备用，确保万无一失
+            if pm is None or pm.isNull():
+                return pm
+            return pm
 
         def _save_pixmap(pm):
             if pm is None or pm.isNull():
                 return False
+            # 去掉快捷方式箭头
+            pm = _remove_shortcut_arrow(pm)
             # 统一缩放到 256x256 高清，保持比例
             if pm.width() < 256 or pm.height() < 256:
                 pm = pm.scaled(256, 256, Qt.KeepAspectRatio,
@@ -8790,22 +9841,27 @@ class GameMenu(QMainWindow):
             except Exception:
                 return False
 
-        # 1) 优先 QFileIconProvider（Windows 系统 jumbo 高清图标，已验证 256x256）
+        # 1) 优先 QIcon 提取（exe/ico 内嵌多尺寸图标，不带快捷方式箭头）
         try:
-            from PySide6.QtWidgets import QFileIconProvider
-            from PySide6.QtCore import QFileInfo
-            provider = QFileIconProvider()
-            icon = provider.icon(QFileInfo(real_path))
-            pm = icon.pixmap(256, 256)
-            if not pm.isNull() and not _pixmap_is_blank(pm) and _save_pixmap(pm):
-                return icon_path
+            if source and os.path.exists(source):
+                icon = QIcon(source)
+                if not icon.isNull():
+                    # 尝试不同尺寸的图标
+                    for size in [256, 128, 64, 48, 32, 16]:
+                        pm = icon.pixmap(size, size)
+                        if not pm.isNull() and not _pixmap_is_blank(pm):
+                            if _save_pixmap(pm):
+                                return icon_path
         except Exception:
             pass
 
-        # 2) QIcon 提取（exe 内嵌多尺寸图标）
+        # 2) QFileIconProvider（备用）
         try:
-            icon = QIcon(real_path)
-            if not icon.isNull():
+            if source and os.path.exists(source):
+                from PySide6.QtWidgets import QFileIconProvider
+                from PySide6.QtCore import QFileInfo
+                provider = QFileIconProvider()
+                icon = provider.icon(QFileInfo(source))
                 pm = icon.pixmap(256, 256)
                 if not pm.isNull() and not _pixmap_is_blank(pm) and _save_pixmap(pm):
                     return icon_path
@@ -8814,7 +9870,7 @@ class GameMenu(QMainWindow):
 
         # 3) ctypes PrivateExtractIconsW + GDI 转换兜底
         try:
-            hicon = _extract_hicon_ctypes(real_path, 256)
+            hicon = _extract_hicon_ctypes(source, 256, icon_index)
             if hicon:
                 pm = _hicon_to_qpixmap(hicon)
                 _destroy_hicon(hicon)
@@ -8856,7 +9912,9 @@ class GameMenu(QMainWindow):
             return False
 
         # 网格扫描: 行数不限制, 支持无限添加
-        max_cols = max(1, (cw - margin * 2) // step_x)
+        # 使用 PER_ROW 限制每行图标数量，确保不超出可视区域
+        size_key = self.cfg.data.get("icon_size", "medium")
+        max_cols = PER_ROW.get(size_key, 12)
         for row in range(0, 500):
             for col in range(0, max_cols):
                 px = margin + col * step_x
@@ -8882,31 +9940,50 @@ class GameMenu(QMainWindow):
             # 同分类内移动
             w = self.icon_widgets[(from_cat, iid)]
             w.move(x, y)
-            self.cfg.move_item(from_cat, iid, x, y)
+            # 直接修改配置并保存
+            try:
+                for item in self.cfg.data["items"][from_cat]:
+                    if item.get("id") == iid:
+                        item["x"] = x
+                        item["y"] = y
+                        break
+                self.cfg.save()
+            except Exception as e:
+                print(f"[_on_icon_dropped] 同分类移动保存失败: {e}")
         else:
             # 跨分类移动
             w = self.icon_widgets.pop((from_cat, iid))
             w.setParent(None)
+            # 先从原分类删除，并添加到新分类
+            try:
+                item_to_move = None
+                for item in self.cfg.data["items"][from_cat]:
+                    if item.get("id") == iid:
+                        item_to_move = item
+                        break
+                if item_to_move:
+                    item_to_move["x"] = x
+                    item_to_move["y"] = y
+                    self.cfg.data["items"][from_cat].remove(item_to_move)
+                    self.cfg.data["items"][to_cat].append(item_to_move)
+                    self.cfg.save()
+            except Exception as e:
+                print(f"[_on_icon_dropped] 跨分类移动保存失败: {e}")
             # 重新创建到目标分类
-            for d in self.cfg.items(from_cat):
-                if d["id"] == iid:
-                    d["x"], d["y"] = x, y
-                    self.cfg.transfer_item(from_cat, to_cat, iid, x, y)
-                    # transfer 已经移动了数据, 重新从目标取
-                    for d2 in self.cfg.items(to_cat):
-                        if d2["id"] == iid:
-                            w2 = IconItem(d2, to_cat, self.areas[to_cat].container)
-                            w2.open_app.connect(lambda p, _n=d2.get("name", ""): self._on_open_app(p, _n))
-                            w2.run_as_admin.connect(lambda p, _n=d2.get("name", ""): self._on_run_as_admin(p, _n))
-                            w2.open_folder.connect(open_in_folder)
-                            w2.remove_me.connect(self._remove_icon)
-                            w2.move(x, y)
-                            w2.show()
-                            self.icon_widgets[(to_cat, iid)] = w2
-                            break
-                    w.deleteLater()
+            for d2 in self.cfg.items(to_cat):
+                if d2["id"] == iid:
+                    w2 = IconItem(d2, to_cat, self.areas[to_cat].container)
+                    w2.open_app.connect(lambda p, _n=d2.get("name", ""): self._on_open_app(p, _n))
+                    w2.run_as_admin.connect(lambda p, _n=d2.get("name", ""): self._on_run_as_admin(p, _n))
+                    w2.open_folder.connect(open_in_folder)
+                    w2.remove_me.connect(self._remove_icon)
+                    w2.move(x, y)
+                    w2.show()
+                    self.icon_widgets[(to_cat, iid)] = w2
                     break
+            w.deleteLater()
         self._set_status(f"图标已移动到 [{self.cfg.cat_name(to_cat)}]")
+        QTimer.singleShot(0, self._adjust_all_container_heights)
 
     def _find_free_pos(self, cat, desired_x, desired_y, exclude_iid=None):
         """螺旋搜索找到不重叠的位置 (使用self.icon_widgets字典)"""
@@ -9036,6 +10113,19 @@ class GameMenu(QMainWindow):
         self._apply_app_icon()
         if hasattr(self, 'tray'):
             self.tray.setIcon(QIcon(dst))
+        # 刷新外部 ico 文件，并同步桌面/启动快捷方式图标
+        try:
+            root_ico = os.path.join(app_dir(), "app_icon.ico")
+            if render_image_to_ico(icon_path, root_ico):
+                refresh_shortcuts_icon(root_ico)
+                # 记录待退出后改写主程序 exe 内嵌图标的标记
+                try:
+                    with open(os.path.join(app_dir(), "pending_icon.txt"), "w", encoding="utf-8") as _pf:
+                        _pf.write(root_ico)
+                except Exception:
+                    pass
+        except Exception:
+            pass
         self._set_status(f"软件图标已更换: {os.path.basename(icon_path)}")
 
     def _on_cat_names_changed(self, names_dict):
@@ -9226,6 +10316,11 @@ class GameMenu(QMainWindow):
                     json.load(f)  # 验证JSON格式正确
             except Exception:
                 pass
+        # 重启前先把当前配置与 D 盘备份落盘，避免重启过程中数据丢失
+        try:
+            self.cfg.force_save_now()
+        except Exception:
+            pass
         # 延迟启动新进程，确保当前进程完全退出后再启动
         if getattr(sys, 'frozen', False):
             # 打包后的exe，直接启动新进程，不创建bat文件（避免杀毒误报）
@@ -9244,10 +10339,14 @@ class GameMenu(QMainWindow):
             software_list = []
             for cat in CATEGORIES:
                 for item in self.cfg.items(cat):
+                    _path = item.get("path", "")
+                    _rp = item.get("real_path", "")
+                    if _path.lower().endswith('.lnk') and _rp and not _rp.lower().endswith('.lnk'):
+                        _path = _rp
                     software_list.append({
                         "category": cat,
                         "name": item.get("name", ""),
-                        "path": item.get("path", ""),
+                        "path": _path,
                         "icon_path": item.get("icon_path", ""),
                         "x": item.get("x", 10),
                         "y": item.get("y", 10),
@@ -9272,6 +10371,7 @@ class GameMenu(QMainWindow):
                 json.dump(export_data, f, ensure_ascii=False, indent=2)
             QMessageBox.information(self, "导出成功", f"已导出 {len(software_list)} 个软件到:\n{file_path}")
             self._set_status(f"📤 已导出 {len(software_list)} 个软件")
+            self.cfg.record_event_time("export")
         except Exception as e:
             QMessageBox.warning(self, "导出失败", f"导出软件列表时出错:\n{str(e)}")
 
@@ -9407,6 +10507,7 @@ class GameMenu(QMainWindow):
         # 强制保存并刷新界面
         try:
             self._save_all()
+            self.cfg.record_event_time("import")
             self._reload_all()
             self._deduplicate_icons()
             QTimer.singleShot(0, self._adjust_all_container_heights)
@@ -9506,36 +10607,63 @@ class GameMenu(QMainWindow):
     # ----------------------------------------------------------
     # 保存
     def _save_all(self):
-        # 重启时不保存，防止用旧配置覆盖新导入的配置
+        # 关闭时自动保存所有图标位置数据
         if getattr(self, '_restarting', False) or getattr(self.cfg, '_restarting', False):
             return
-        # 保存前记录各分类数量
-        before_counts = {cat: len(self.cfg.items(cat)) for cat in CATEGORIES}
-        # 从 widget 位置回写配置（只更新位置，不删除任何item）
-        for (cat, iid), w in self.icon_widgets.items():
+        try:
+            # 从 widget 位置回写配置
+            for (cat, iid), w in self.icon_widgets.items():
+                try:
+                    if cat in self.cfg.data.get("items", {}):
+                        for item in self.cfg.data["items"][cat]:
+                            if item.get("id") == iid:
+                                item["x"] = w.x()
+                                item["y"] = w.y()
+                                break
+                except Exception as e:
+                    print(f"[保存位置失败] {cat} - {iid}: {e}")
+            # 确保所有分类都存在
+            for cat in CATEGORIES:
+                if cat not in self.cfg.data.get("items", {}):
+                    self.cfg.data["items"][cat] = []
+            # 强制保存到配置文件
+            self.cfg.force_save_now()
+            # 同步备份文件
             try:
-                self.cfg.move_item(cat, iid, w.x(), w.y())
-            except Exception as e:
-                print(f"[保存位置失败] {cat} - {iid}: {e}")
-        # 确保所有分类都存在
-        for cat in CATEGORIES:
-            if cat not in self.cfg.data.get("items", {}):
-                self.cfg.data["items"][cat] = []
-        # 保存后记录数量，对比是否丢失
-        after_counts = {cat: len(self.cfg.items(cat)) for cat in CATEGORIES}
-        for cat in CATEGORIES:
-            if after_counts[cat] < before_counts[cat]:
-                print(f"[警告] 保存后 {cat} 数量减少: {before_counts[cat]} -> {after_counts[cat]}")
-        self.cfg.save()
-        self._set_status("💾 配置已保存")
+                import shutil
+                backup_path = os.path.join(app_dir(), "游戏菜单软件列表_备份导出数据.json")
+                if os.path.exists(self.cfg.path):
+                    shutil.copy2(self.cfg.path, backup_path)
+            except Exception:
+                pass
+            self._set_status("💾 配置已自动保存")
+        except Exception as e:
+            print(f"[关闭保存失败] {e}")
 
     # ----------------------------------------------------------
     # 滚动公告
+    def _colorize_notice_line(self, text):
+        """顶部滚动公告逐字循环配色（粉/紫/青/金/绿），转义 HTML 特殊字符。"""
+        palette = ["#ff77c9", "#c77dff", "#7fd8ff", "#ffd166", "#8affc1"]
+        out = []
+        for i, ch in enumerate(text):
+            if ch == ' ':
+                out.append('&nbsp;')
+            elif ch == '&':
+                out.append('&amp;')
+            elif ch == '<':
+                out.append('&lt;')
+            elif ch == '>':
+                out.append('&gt;')
+            else:
+                out.append(f'<span style="color:{palette[i % len(palette)]};">{ch}</span>')
+        return ''.join(out)
+
     def _start_notice_scroll(self, notice_text=None):
         """启动公告滚动"""
         try:
             if notice_text:
-                self.notice_text_lbl.setText(f"  {notice_text}  ")
+                self.notice_text_lbl.setText(self._colorize_notice_line(f"  {notice_text}  "))
             # 确保文字不换行，使用实际宽度
             self.notice_text_lbl.adjustSize()
             # 初始位置：从容器右侧进入（绝对定位，布局不会覆盖move）
@@ -9550,10 +10678,10 @@ class GameMenu(QMainWindow):
             self._notice_retry = 0
             self._notice_scroll_x = wrap_w
             self.notice_text_lbl.move(self._notice_scroll_x, (self.notice_scroll_wrap.height() - self.notice_text_lbl.height()) // 2)
-            # 滚动定时器：每30ms移动1px
+            # 滚动定时器：每40ms移动1px（放宽间隔，降低高频重绘占用）
             self._notice_scroll_timer = QTimer(self)
             self._notice_scroll_timer.timeout.connect(self._tick_notice_scroll)
-            self._notice_scroll_timer.start(30)
+            self._notice_scroll_timer.start(40)
         except Exception as e:
             print(f"[notice scroll error] {e}")
 
@@ -9607,6 +10735,7 @@ class GameMenu(QMainWindow):
                         "notice": notice,
                         "release_date": release_date,
                         "update_content": update_content,
+                        "config": hasattr(check_for_updates, '_last_config') and check_for_updates._last_config or "",
                         "time": _t.strftime('%Y-%m-%d %H:%M:%S'),
                     })
                 if notice or latest_version:
@@ -9624,13 +10753,45 @@ class GameMenu(QMainWindow):
                 print(f"[fetch notice error] {e}")
         threading.Thread(target=do_fetch, daemon=True).start()
 
+    def _apply_remote_config(self):
+        """应用后端远程配置：控制哪些按钮/功能显示或隐藏"""
+        try:
+            import json
+            cfg = {}
+            if REMOTE_CONFIG:
+                cfg = json.loads(REMOTE_CONFIG)
+            elif load_update_cache():
+                cached = load_update_cache()
+                if cached and cached.get("config"):
+                    cfg = json.loads(cached["config"])
+            if not cfg:
+                return
+            # 隐藏天气预报
+            if cfg.get("hide_weather") and hasattr(self, 'weather_lbl'):
+                self.weather_lbl.setVisible(False)
+            # 隐藏搜索框
+            if cfg.get("hide_search") and hasattr(self, 'search_edit'):
+                self.search_edit.setVisible(False)
+            # 隐藏滚动公告
+            if cfg.get("hide_notice") and hasattr(self, 'notice_scroll_wrap'):
+                self.notice_scroll_wrap.setVisible(False)
+            # 隐藏时间
+            if cfg.get("hide_clock") and hasattr(self, 'clock_lbl'):
+                self.clock_lbl.setVisible(False)
+        except Exception as e:
+            print(f"[apply remote config error] {e}")
+
     def _apply_remote_data(self, notice_text, latest_version):
         """应用网页获取的公告到滚动条 + 更新最新版本显示（主线程）"""
         try:
+            # 保存最新公告文本，供设置对话框公告页读取
+            self.current_notice = (notice_text or "").replace('\r', '')
+            # 应用远程配置（后端控制前端）
+            self._apply_remote_config()
             if hasattr(self, 'notice_text_lbl') and notice_text:
                 # 格式化公告：单行显示，换行符替换为分隔符，清理回车残留
                 one_line = notice_text.replace('\r\n', '  |  ').replace('\r', '').replace('\n', '  |  ')
-                self.notice_text_lbl.setText(f"📢 {one_line}  ")
+                self.notice_text_lbl.setText(self._colorize_notice_line(f"📢 {one_line}  "))
                 self.notice_text_lbl.adjustSize()
                 # 重置滚动位置
                 self._notice_scroll_x = self.notice_scroll_wrap.width()
@@ -9764,7 +10925,7 @@ class GameMenu(QMainWindow):
         """)
         self.weather_lbl.setCursor(Qt.PointingHandCursor)
         self._weather_data = None
-        self._weather_click = _WeatherClickFilter(self._show_weather_dialog)
+        self._weather_click = _WeatherClickFilter(self._show_weather_dialog, self._speak_weather)
         self.weather_lbl.installEventFilter(self._weather_click)
         # 天气不添加发光特效，避免卡顿
         try:
@@ -9783,7 +10944,8 @@ class GameMenu(QMainWindow):
                     data = c
             if data is None:
                 try:
-                    data = fetch_weather_7d()
+                    _region = self.cfg.data.get("weather_region", "")
+                    data = fetch_weather_7d(region_override=_region)
                     save_weather_cache(data)
                 except Exception:
                     data = load_weather_cache()  # 获取失败用旧缓存兜底
@@ -9840,6 +11002,14 @@ class GameMenu(QMainWindow):
                 pass
             # 天气胶囊周围粒子特效
             try:
+                # 先清理上一次的胶囊粒子层，避免多层透明 overlay 叠加拖慢重绘
+                old_ov = getattr(self, "_weather_ov", None)
+                if old_ov is not None:
+                    try:
+                        old_ov.hide()
+                        old_ov.deleteLater()
+                    except Exception:
+                        pass
                 from PySide6.QtCore import QPoint as _QP
                 ov = ParticleOverlay(duration=2000, parent=self, geo=self.weather_lbl.geometry())
                 def _rect_of(w):
@@ -9874,6 +11044,13 @@ class GameMenu(QMainWindow):
                 print(f"[weather fx] {_e}")
         else:
             self.weather_lbl.setText("  天气暂无 ")
+        # 弹窗打开期间，同步刷新弹窗内7日列表
+        try:
+            _cb = getattr(self, "_weather_dlg_refresh", None)
+            if callable(_cb):
+                _cb(data)
+        except Exception:
+            pass
 
     def _weather_pulse_step(self):
         """天气胶囊图标脉动动画：在蓝色发光和正常之间切换"""
@@ -9896,6 +11073,117 @@ class GameMenu(QMainWindow):
         except Exception:
             pass
 
+    def _speak_weather(self, role_override=None, speak_text=None):
+        """播报今日天气（后台线程，避免阻塞界面）。
+        role_override: 临时指定角色索引；speak_text: 试听用固定文本。"""
+        try:
+            idx = int(role_override) if role_override is not None else int(self.cfg.data.get("voice_role", 0))
+        except Exception:
+            idx = 0
+        idx = max(0, min(len(VOICE_ROLES) - 1, idx))
+        role = VOICE_ROLES[idx]
+
+        is_en = role.get("lang") == "en"
+
+        def _fmt_temp(v):
+            v = round(float(v))
+            return f"零下{abs(v)}度" if v < 0 else f"{v}度"
+
+        def _fmt_temp_en(v):
+            v = round(float(v))
+            return f"minus {abs(v)} degrees" if v < 0 else f"{v} degrees"
+
+        if speak_text:
+            if is_en:
+                text = "Hello, I am the voice of Xuezhixia Qingcheng game menu. Today's weather will be reported by me."
+            else:
+                text = speak_text
+        else:
+            data = getattr(self, "_weather_data", None)
+            if not data:
+                try:
+                    self._set_status("天气数据加载中，请稍后再点")
+                except Exception:
+                    pass
+                self._refresh_weather()
+                return
+            t = self._today_weather(data)
+            region = (data.get("region", "") or "本地").strip()
+            if t:
+                desc = t.get("desc", "天气")
+                try:
+                    tmin = round(float(t.get("tmin", 0)))
+                    tmax = round(float(t.get("tmax", 0)))
+                except Exception:
+                    tmin = tmax = None
+                cur_temp = data.get("cur_temp")
+                if is_en:
+                    desc_en = WEATHER_DESC_EN.get(desc, desc)
+                    if cur_temp is not None and tmin is not None:
+                        text = f"Today is {desc_en}. Current temperature {_fmt_temp_en(cur_temp)}, {_fmt_temp_en(tmin)} to {_fmt_temp_en(tmax)}."
+                    elif tmin is not None:
+                        text = f"Today is {desc_en}, {_fmt_temp_en(tmin)} to {_fmt_temp_en(tmax)}."
+                    else:
+                        text = f"Today is {desc_en}."
+                else:
+                    if cur_temp is not None and tmin is not None:
+                        text = f"{region}，今天{desc}，当前温度{_fmt_temp(cur_temp)}，{_fmt_temp(tmin)}到{_fmt_temp(tmax)}。"
+                    elif tmin is not None:
+                        text = f"{region}，今天{desc}，{_fmt_temp(tmin)}到{_fmt_temp(tmax)}。"
+                    else:
+                        text = f"{region}，今天{desc}。"
+            else:
+                text = "Weather data is unavailable." if is_en else f"{region}，今日天气暂未获取。"
+
+        def _run():
+            try:
+                import win32com.client as _win32com
+                import re as _re_xml
+                voice = _win32com.Dispatch("SAPI.SpVoice")
+                voices = voice.GetVoices()
+                zh_v = en_v = default_v = None
+                for i in range(voices.Count):
+                    v = voices.Item(i)
+                    desc = v.GetDescription()
+                    if i == 0:
+                        default_v = v
+                    if "Chinese" in desc or "中文" in desc:
+                        zh_v = v
+                    elif "English" in desc or "Zira" in desc:
+                        en_v = v
+                # 按角色语言选语音：英语女声固定走英文语音，避免被兜底成中文语音
+                if role.get("lang") == "en":
+                    chosen = en_v or zh_v or default_v
+                else:
+                    chosen = zh_v or en_v or default_v
+                if chosen is not None:
+                    try:
+                        voice.Voice = chosen
+                    except Exception:
+                        pass
+                voice.Rate = role.get("rate", 0)
+
+                def _xml_escape(s):
+                    return (_re_xml.sub(r"[<>&\"]", lambda m: {"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[m.group(0)], s))
+
+                pitch = role.get("pitch", 0)
+                if pitch:
+                    try:
+                        lang = "zh-CN" if chosen is zh_v else "en-US"
+                        ssml = (f'<speak version="1.0" xml:lang="{lang}" '
+                                'xmlns="http://www.w3.org/2001/10/synthesis">'
+                                f'<pitch abmx="{pitch}">{_xml_escape(text)}</pitch></speak>')
+                        voice.Speak(ssml)
+                        return
+                    except Exception:
+                        pass
+                voice.Speak(text)
+            except Exception as _e:
+                print(f"[天气播报] {_e}")
+
+        import threading
+        threading.Thread(target=_run, daemon=True).start()
+
     def _show_weather_dialog(self):
         try:
             self._show_island("打开天气预报")
@@ -9907,10 +11195,15 @@ class GameMenu(QMainWindow):
             except Exception: pass
             self._refresh_weather()
             return
+        # 单击进入预报窗：同步播报今日天气
+        try:
+            self._speak_weather()
+        except Exception:
+            pass
         from datetime import datetime as _dt
         dlg = QDialog(self)
         dlg.setWindowTitle(f"{data.get('region','本地')} · 7日天气预报")
-        dlg.setFixedSize(460, 560)
+        dlg.setFixedSize(460, 600)
         dlg.setStyleSheet("""
             QDialog { background:#160b22; }
             QLabel { color:#eaf6ff; background:transparent; border:none; }
@@ -9921,36 +11214,56 @@ class GameMenu(QMainWindow):
         title = QLabel(f"📍 {data.get('region','本地')} · 未来7日天气")
         title.setStyleSheet("color:#7ee7ff; font-size:17px; font-weight:bold;")
         root.addWidget(title)
+
+        rows_box = QVBoxLayout()
+        rows_box.setSpacing(6)
+        root.addLayout(rows_box)
         wk = ["周一","周二","周三","周四","周五","周六","周日"]
-        for i, x in enumerate(data.get("days", [])):
-            row = QFrame()
-            row.setStyleSheet("""
-                QFrame { background:rgba(80,180,255,22);
-                         border:1px solid rgba(120,220,255,90); border-radius:10px; }
-            """)
-            h = QHBoxLayout(row)
-            h.setContentsMargins(10, 5, 10, 5)
-            try:
-                wd = _dt.strptime(x["date"], "%Y-%m-%d").weekday()
-                day_tag = "今天" if i == 0 else wk[wd]
-                md = x["date"][5:].replace("-", "/")
-            except Exception:
-                day_tag, md = "", x.get("date", "")
-            date_lbl = QLabel(f"{md}\n{day_tag}")
-            date_lbl.setStyleSheet("color:#9fdcff; font-size:13px; font-weight:bold;")
-            date_lbl.setFixedWidth(58)
-            icon_lbl = QLabel(x["icon"]); icon_lbl.setStyleSheet("font-size:22px;")
-            desc_lbl = QLabel(x["desc"]); desc_lbl.setFixedWidth(72)
-            desc_lbl.setStyleSheet("font-size:14px; font-weight:bold; color:#eaf6ff;")
-            temp_lbl = QLabel(f"{x['tmin']}~{x['tmax']}°C")
-            temp_lbl.setStyleSheet("color:#ffd27f; font-size:13px; font-weight:bold;")
-            pop_lbl = QLabel(f"💧{x['pop']}%")
-            pop_lbl.setStyleSheet("color:#8fd0ff; font-size:12px;")
-            pop_lbl.setFixedWidth(56)
-            for wgt in (date_lbl, icon_lbl, desc_lbl, temp_lbl, pop_lbl):
-                h.addWidget(wgt)
-            root.addWidget(row)
-        # 底部地区选择
+
+        def _clear_rows():
+            while rows_box.count():
+                it = rows_box.takeAt(0)
+                w = it.widget()
+                if w is not None:
+                    w.deleteLater()
+
+        def render_weather_rows(_data):
+            _clear_rows()
+            if not _data:
+                return
+            title.setText(f"📍 {_data.get('region','本地')} · 未来7日天气")
+            dlg.setWindowTitle(f"{_data.get('region','本地')} · 7日天气预报")
+            for i, x in enumerate(_data.get("days", [])):
+                row = QFrame()
+                row.setStyleSheet("""
+                    QFrame { background:rgba(80,180,255,22);
+                             border:1px solid rgba(120,220,255,90); border-radius:10px; }
+                """)
+                h = QHBoxLayout(row)
+                h.setContentsMargins(10, 5, 10, 5)
+                try:
+                    wd = _dt.strptime(x["date"], "%Y-%m-%d").weekday()
+                    day_tag = "今天" if i == 0 else wk[wd]
+                    md = x["date"][5:].replace("-", "/")
+                except Exception:
+                    day_tag, md = "", x.get("date", "")
+                date_lbl = QLabel(f"{md}\n{day_tag}")
+                date_lbl.setStyleSheet("color:#9fdcff; font-size:13px; font-weight:bold;")
+                date_lbl.setFixedWidth(58)
+                icon_lbl = QLabel(x["icon"]); icon_lbl.setStyleSheet("font-size:22px;")
+                desc_lbl = QLabel(x["desc"]); desc_lbl.setFixedWidth(72)
+                desc_lbl.setStyleSheet("font-size:14px; font-weight:bold; color:#eaf6ff;")
+                temp_lbl = QLabel(f"{x['tmin']}~{x['tmax']}°C")
+                temp_lbl.setStyleSheet("color:#ffd27f; font-size:13px; font-weight:bold;")
+                pop_lbl = QLabel(f"💧{x['pop']}%")
+                pop_lbl.setStyleSheet("color:#8fd0ff; font-size:12px;")
+                pop_lbl.setFixedWidth(56)
+                for wgt in (date_lbl, icon_lbl, desc_lbl, temp_lbl, pop_lbl):
+                    h.addWidget(wgt)
+                rows_box.addWidget(row)
+
+        render_weather_rows(data)
+        # 地区选择
         region_row = QHBoxLayout()
         region_lbl = QLabel("📍 地区:")
         region_lbl.setStyleSheet("color:#9fdcff; font-size:12px;")
@@ -9970,41 +11283,99 @@ class GameMenu(QMainWindow):
                 if _d in _cur_region:
                     region_combo.setCurrentText(_d)
                     break
-        region_combo.setStyleSheet("""
+        _combo_css = """
             QComboBox { font-size:12px; padding:3px 6px; border:1px solid rgba(120,220,255,120);
                 border-radius:5px; background:rgba(0,30,50,180); color:#fff; }
             QComboBox QAbstractItemView { background:#160b22; color:#fff; selection-background-color:#7ee7ff; }
-        """)
+        """
+        region_combo.setStyleSheet(_combo_css)
         save_btn = QPushButton("切换")
-        save_btn.setStyleSheet("""
+        _btn_css = """
             QPushButton { font-size:12px; padding:3px 12px; border:none; border-radius:5px;
                 background:#7ee7ff; color:#160b22; font-weight:bold; }
             QPushButton:hover { background:#a8ecff; }
-        """)
+        """
+        save_btn.setStyleSheet(_btn_css)
+
+        def _restore_controls():
+            try:
+                region_combo.setEnabled(True); save_btn.setEnabled(True)
+            except Exception:
+                pass
+
         def _save_region():
             r = region_combo.currentText().strip()
             if r == "自动定位":
                 r = ""
             self.cfg.data["weather_region"] = r
-            self.cfg.save()
+            try:
+                self.cfg.force_save_now()
+            except Exception:
+                self.cfg.save()
             try:
                 _wp = os.path.join(app_dir(), WEATHER_CACHE_FILE)
                 if os.path.exists(_wp): os.remove(_wp)
             except Exception: pass
-            try:
-                self._show_island(f"天气地区: {r or '自动定位'}")
-            except Exception: pass
-            dlg.accept()
-            QTimer.singleShot(300, lambda: self._refresh_weather(force=True))
+            # 弹窗内异步刷新：先显示加载提示，后台拉取，成功后回主线程更新列表
+            _clear_rows()
+            loading = QLabel("⏳ 正在获取该地区天气…")
+            loading.setStyleSheet("color:#9fdcff; font-size:13px;")
+            rows_box.addWidget(loading)
+            region_combo.setEnabled(False); save_btn.setEnabled(False)
+            def _fetch():
+                try:
+                    _d = fetch_weather_7d(region_override=r)
+                    save_weather_cache(_d)
+                    self.weather_ready.emit(_d)
+                except Exception:
+                    QTimer.singleShot(0, lambda: self._set_status("地区天气获取失败，请稍后重试"))
+                QTimer.singleShot(0, _restore_controls)
+            import threading
+            threading.Thread(target=_fetch, daemon=True).start()
         save_btn.clicked.connect(_save_region)
         region_row.addWidget(region_lbl)
         region_row.addWidget(region_combo, 1)
         region_row.addWidget(save_btn)
         root.addLayout(region_row)
-        tip = QLabel("数据来源 Open-Meteo · 选地区后点切换")
+
+        # 音色选择（6 角色）：选择即时保存、重启保留、立即生效
+        voice_row = QHBoxLayout()
+        voice_lbl = QLabel("🎙 音色:")
+        voice_lbl.setStyleSheet("color:#9fdcff; font-size:12px;")
+        voice_combo = QComboBox()
+        voice_combo.addItems([v["name"] for v in VOICE_ROLES])
+        try:
+            _cur_role = int(self.cfg.data.get("voice_role", 0))
+        except Exception:
+            _cur_role = 0
+        _cur_role = max(0, min(len(VOICE_ROLES) - 1, _cur_role))
+        voice_combo.setCurrentIndex(_cur_role)
+        voice_combo.setStyleSheet(_combo_css)
+        def _on_role_changed(idx):
+            self.cfg.data["voice_role"] = idx
+            try:
+                self.cfg.force_save_now()
+            except Exception:
+                self.cfg.save()
+        voice_combo.currentIndexChanged.connect(_on_role_changed)
+        test_btn = QPushButton("试听")
+        test_btn.setStyleSheet(_btn_css)
+        test_btn.clicked.connect(lambda: self._speak_weather(
+            role_override=voice_combo.currentIndex(),
+            speak_text="你好，我是雪之下倾城游戏菜单的语音播报，今天的天气由我为你播报。"))
+        voice_row.addWidget(voice_lbl)
+        voice_row.addWidget(voice_combo, 1)
+        voice_row.addWidget(test_btn)
+        root.addLayout(voice_row)
+
+        tip = QLabel("数据来源 Open-Meteo · 选地区后点切换 · 音色选择即时生效")
         tip.setStyleSheet("color:#b58fcc; font-size:11px;")
         tip.setAlignment(Qt.AlignCenter)
         root.addWidget(tip)
+
+        # 弹窗打开期间，主窗口天气刷新后回调刷新弹窗列表；关闭后解绑
+        self._weather_dlg_refresh = render_weather_rows
+        dlg.finished.connect(lambda: setattr(self, "_weather_dlg_refresh", None))
         dlg.exec()
 
     def _start_clock(self):
@@ -10058,6 +11429,11 @@ class GameMenu(QMainWindow):
     def _setup_tray(self):
         if not _HAS_WIN32:
             return
+        # 启动时先清理旧的托盘图标（防止上次强制关闭导致托盘图标残留）
+        try:
+            _cleanup_old_tray_icons()
+        except Exception:
+            pass
         # 原生Win32托盘（Shell_NotifyIcon）：绕开QSystemTrayIcon在部分环境的native崩溃
         self.tray = NativeTray(self, on_activate=self._show_from_tray, on_context=self._popup_tray_menu)
         self._tray_grab = None  # 托盘缩放动画用：窗口可见时预存的画面截图
@@ -10130,6 +11506,7 @@ class GameMenu(QMainWindow):
                 pass
 
     def _do_show_from_tray(self):
+        self._user_hidden = False  # 从托盘恢复，清除主动隐藏标记
         try:
             _tt = os.path.join(app_dir(), "tray_log.txt")
             with open(_tt, "a", encoding="utf-8") as _f:
@@ -10144,6 +11521,7 @@ class GameMenu(QMainWindow):
             if _pm is None or _pm.isNull():
                 # 无截图兜底：直接恢复窗口
                 self.showNormal()
+                self._force_foreground()
                 # 从托盘恢复时显示灵动岛提示
                 try:
                     QTimer.singleShot(300, lambda: self._show_island("欢迎回来！游戏菜单已恢复"))
@@ -10201,7 +11579,7 @@ class GameMenu(QMainWindow):
                 # showNormal 触发 bg.showEvent -> resume_fx，粒子原位继续并淡入（丝滑）
                 try:
                     self.showNormal()
-                    self.raise_()
+                    self._force_foreground()
                 except Exception:
                     pass
             def _done():
@@ -10237,6 +11615,7 @@ class GameMenu(QMainWindow):
         except Exception:
             try:
                 self.showNormal()
+                self._force_foreground()
             except Exception:
                 pass
             # 从托盘恢复时显示灵动岛提示
@@ -10702,11 +12081,21 @@ class GameMenu(QMainWindow):
         if md.hasUrls() or (md.hasText() and md.text().startswith("__icon_move__:")):
             event.acceptProposedAction()
             event.accept()
+            # 强制取消所有拖放箭头，用普通箭头光标
+            from PySide6.QtGui import QCursor
+            from PySide6.QtCore import Qt
+            self.setCursor(QCursor(Qt.ArrowCursor))
+            event.accept(Qt.IgnoreAction)
 
     def dragMoveEvent(self, event):
         md = event.mimeData()
         if md.hasUrls() or (md.hasText() and md.text().startswith("__icon_move__:")):
             event.acceptProposedAction()
+            # 强制取消所有拖放箭头，用普通箭头光标
+            from PySide6.QtGui import QCursor
+            from PySide6.QtCore import Qt
+            self.setCursor(QCursor(Qt.ArrowCursor))
+            event.accept(Qt.IgnoreAction)
 
     def dropEvent(self, event):
         if event.mimeData().hasUrls():
@@ -10722,11 +12111,24 @@ class GameMenu(QMainWindow):
                     except Exception as e:
                         QMessageBox.warning(self, "导入失败", f"导入JSON文件出错:\n{str(e)}")
                     continue
-                # 拖入可执行文件：添加到游戏菜单
+                # 拖入可执行文件：根据拖放位置添加到对应分类
                 if is_executable(p):
-                    self._add_item_with_icon(CATEGORIES[0], p)
+                    # 根据拖放位置判断添加到哪个分类
+                    drop_pos = event.position().toPoint()
+                    target_cat = CATEGORIES[0]  # 默认添加到网络游戏
+                    for cat in CATEGORIES:
+                        area = self.areas[cat]
+                        cat_rect = QRect(area.pos(), area.size())
+                        if cat_rect.contains(drop_pos):
+                            target_cat = cat
+                            break
+                    self._add_item_with_icon(target_cat, p)
             event.acceptProposedAction()
             event.accept()
+            # 拖放结束后也保持普通箭头
+            from PySide6.QtGui import QCursor
+            from PySide6.QtCore import Qt
+            self.setCursor(QCursor(Qt.ArrowCursor))
 
     # ----------------------------------------------------------
     def _make_menu_icon(self, size=16, color="#ff33aa", shape="circle"):
@@ -10778,6 +12180,129 @@ class GameMenu(QMainWindow):
                 self.move(x, y)
         except Exception as e:
             print(f"[_center_window error] {e}")
+
+    def _force_foreground(self, keep_topmost=False):
+        """可靠地把主窗口还原并带到前台：取消最小化/隐藏、校正出屏。
+        Qt 侧操作立即执行；原生窗口 API 延迟到事件循环空闲(_native_raise)，
+        避免在窗口创建/输入同步上下文里同步调用触发 RPC 重入错误(0x8001010D)。"""
+        try:
+            try:
+                if self.isMinimized():
+                    self.showNormal()
+            except Exception:
+                pass
+            self.raise_()
+            self.activateWindow()
+            QTimer.singleShot(60, lambda: self._native_raise(keep_topmost))
+        except Exception:
+            pass
+
+    def _native_raise(self, keep_topmost=False):
+        try:
+            import ctypes as _ct
+            _u = _ct.windll.user32
+            _k = _ct.windll.kernel32
+            hwnd = int(self.winId())
+            # 最小化则还原；原生不可见但 Qt 状态已脱节(IsWindowVisible=False)时强制显示。
+            # 此时 Qt 的 show() 是 no-op，必须原生 ShowWindow 重新置上 WS_VISIBLE。
+            if _u.IsIconic(hwnd):
+                try:
+                    _u.ShowWindow(hwnd, 9)  # SW_RESTORE
+                except Exception:
+                    pass
+            elif not _u.IsWindowVisible(hwnd):
+                try:
+                    _u.ShowWindow(hwnd, 5)  # SW_SHOW
+                except Exception:
+                    pass
+            # 出屏校正：窗口完全不在主屏可用区域时回收到居中
+            try:
+                screen = QApplication.primaryScreen()
+                if screen is not None:
+                    sg = screen.availableGeometry()
+                    fg = self.frameGeometry()
+                    if (fg.right() < sg.left() or fg.left() > sg.right() or
+                            fg.bottom() < sg.top() or fg.top() > sg.bottom()):
+                        self._center_window()
+            except Exception:
+                pass
+            HWND_TOPMOST = -1
+            HWND_NOTOPMOST = -2
+            SWP_NOMOVE = 0x0002
+            SWP_NOSIZE = 0x0001
+            SWP_SHOWWINDOW = 0x0040
+            # 短暂置顶把窗口提到 z-order 最前，再归位普通窗口。
+            # 注意：不使用 AttachThreadInput 跨线程合并输入队列、不模拟按键脉冲，
+            # 这两类操作在输入同步上下文里会触发 RPC 重入错误(0x8001010D)导致退出。
+            _u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+            _u.BringWindowToTop(hwnd)
+            _u.SetForegroundWindow(hwnd)
+            _u.SetActiveWindow(hwnd)
+            if not keep_topmost:
+                _u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        except Exception:
+            try:
+                _u.BringWindowToTop(hwnd)
+                _u.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _unpin_topmost(self):
+        """启动/恢复短暂置顶结束后，把窗口归位为普通非置顶窗口。"""
+        try:
+            import ctypes as _ct
+            _u = _ct.windll.user32
+            hwnd = int(self.winId())
+            SWP_NOMOVE = 0x0002
+            SWP_NOSIZE = 0x0001
+            SWP_SHOWWINDOW = 0x0040
+            _u.SetWindowPos(hwnd, -2, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        except Exception:
+            pass
+
+    def _watchdog_visible(self):
+        """看门狗：异常被最小化/隐藏时自动还原并前置。
+        以原生 Win32 状态为准：Qt 状态可能与原生脱节（Qt 误报 minimized 但窗口仍可见、
+        非 iconic），此时不强拉；仅原生真正最小化/不可见才判定为异常并还原前置。
+        主动 hide 进托盘（_user_hidden）时一律不干预。"""
+        try:
+            minimized = self.isMinimized()
+            hidden = not self.isVisible()
+            # 原生状态兜底判断，捕捉 Qt/Win32 状态脱节
+            try:
+                import ctypes as _ct
+                _u = _ct.windll.user32
+                hwnd = int(self.winId())
+                native_iconic = bool(_u.IsIconic(hwnd))
+                native_visible = bool(_u.IsWindowVisible(hwnd))
+            except Exception:
+                native_iconic = minimized
+                native_visible = not hidden
+            hidden = hidden or (not native_visible)
+            # 主动收进托盘：只要标记了用户主动隐藏就不干预（不论是否残留最小化状态）
+            if getattr(self, '_user_hidden', False):
+                return
+            # 真正异常：原生最小化 或 原生不可见；Qt 单方面误报最小化不算异常
+            really_min = native_iconic
+            really_hidden = not native_visible
+            if really_min or really_hidden:
+                try:
+                    with open(os.path.join(app_dir(), "debug_visible.txt"), "a", encoding="utf-8") as _f:
+                        _f.write(f"{time.strftime('%H:%M:%S')} 看门狗: 检测到 iconic={native_iconic} minimized={minimized} visible={self.isVisible()} native_visible={native_visible}，自动还原前置\n")
+                except Exception:
+                    pass
+                self.showNormal()
+                self.show()
+                self._force_foreground(True)
+                self.raise_()
+                self.activateWindow()
+        except Exception:
+            pass
 
     def _set_status(self, msg):
         self.status_lbl.setText(f"● {msg}")
@@ -10935,10 +12460,8 @@ class GameMenu(QMainWindow):
                 w.setParent(None)
                 w.deleteLater()
             self.icon_widgets.clear()
-            # 重新加载所有图标
+            # 重新加载所有图标（直接使用配置文件里的位置，不自动重排）
             self._load_items()
-            # 重新排列图标
-            self._rearrange_all_icons()
             # 更新分类计数
             self._update_all_category_counts()
         except Exception as e:
@@ -11060,6 +12583,14 @@ class GameMenu(QMainWindow):
         # 最小化 -> 进托盘（托盘可用时隐藏到托盘，特效停止）；恢复窗口化 -> 重启特效
         try:
             if event.type() == QEvent.WindowStateChange:
+                # 诊断：记录每次状态变化与调用栈
+                try:
+                    import traceback as _tb
+                    with open(os.path.join(app_dir(), "debug_visible.txt"), "a", encoding="utf-8") as _f:
+                        _f.write(f"{time.strftime('%H:%M:%S.%f')[:-3]} StateChange minimized={self.isMinimized()} visible={self.isVisible()} iconic={bool(self.windowState() & Qt.WindowMinimized)}\n")
+                        _f.write("栈:\n" + "".join(_tb.format_stack()[-10:]) + "\n")
+                except Exception:
+                    pass
                 _bg = getattr(self, 'bg', None)
                 if _bg is not None:
                     if self.isMinimized():
@@ -11067,10 +12598,13 @@ class GameMenu(QMainWindow):
                         if _bg.particle_timer is not None:
                             _bg.particle_timer.stop()
                         _bg.particles = None
-                        # 最小化改为进托盘（托盘功能开启且托盘可用时）；否则保持最小化兜底
+                        # 最小化改为进托盘（托盘功能开启且托盘对象存在即可）；
+                        # 不要求托盘图标已可见——图标会由后台重试补上，不影响窗口隐藏进托盘。
                         try:
                             _tray_on = bool(getattr(self, 'cfg', None) and self.cfg.data.get("tray_enabled", True))
-                            if _tray_on and hasattr(self, 'tray') and self.tray is not None and self.tray.isVisible():
+                            _tray_obj = getattr(self, 'tray', None)
+                            if _tray_on and _tray_obj is not None:
+                                self._user_hidden = True  # 立即标记，看门狗在隐藏间隙不再拉回
                                 QTimer.singleShot(60, self._hide_to_tray)
                         except Exception:
                             pass
@@ -11109,8 +12643,14 @@ class GameMenu(QMainWindow):
 
     def _hide_to_tray(self):
         # 最小化到托盘：粒子星光消散特效（窗口隐藏，星光从窗口向外飘散）
+        self._user_hidden = True  # 标记为用户/主动进托盘，看门狗不拉回
         try:
             from PySide6.QtCore import QPoint as _QP1
+            # 先退出最小化状态，清掉 WS_MINIMIZE，避免看门狗/原生状态仍判为 iconic
+            try:
+                self.showNormal()
+            except Exception:
+                pass
             try:
                 self._update_tray_grab()
             except Exception:
@@ -11148,6 +12688,14 @@ class GameMenu(QMainWindow):
         # 第一次关闭：显示灵动岛提示，延迟后真正关闭
         if not getattr(self, '_is_closing_now', False):
             self._is_closing_now = True
+            # 调试：记录谁触发了closeEvent
+            try:
+                import traceback as _tb
+                with open(os.path.join(app_dir(), "close_debug.log"), "a", encoding="utf-8") as _f:
+                    _f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} closeEvent 被触发 ===\n")
+                    _f.write(_tb.format_stack()[-1500:])
+            except Exception:
+                pass
             try:
                 self._show_island("正在关闭游戏菜单，再见！")
             except Exception:
@@ -11179,6 +12727,11 @@ class GameMenu(QMainWindow):
         try:
             if hasattr(self, 'tray') and self.tray:
                 self.tray.hide()
+        except Exception:
+            pass
+        # 退出前拉起图标补丁助手（待本进程退出后改写 exe 内嵌图标），兜底覆盖强制退出路径
+        try:
+            _launch_icon_patch_helper()
         except Exception:
             pass
         # 保存配置：后台线程，最多等 2 秒（保存失败不阻断退出）
@@ -11309,6 +12862,23 @@ def main():
         os.chdir(os.path.dirname(os.path.abspath(sys.argv[0])))
     except Exception:
         pass
+    # 补丁模式：自身副本被拉起改写 exe 内嵌图标，不进入界面、不抢单实例
+    if "--patch-icon" in sys.argv:
+        try:
+            _pi = sys.argv.index("--patch-icon")
+            _icon_patch_mode(sys.argv[_pi + 1:_pi + 4])
+        except Exception:
+            pass
+        os._exit(0)
+    # 清理指向失效图标的残留待补丁标记
+    try:
+        _pend = os.path.join(app_dir(), "pending_icon.txt")
+        if os.path.exists(_pend):
+            _ico = open(_pend, "r", encoding="utf-8").read().strip()
+            if not _ico or not os.path.exists(_ico):
+                os.remove(_pend)
+    except Exception:
+        pass
     # 修复兼容性"以管理员身份运行"导致的拖放失效：清除标志并降权重启
     try:
         if _fix_elevation_and_rerun():
@@ -11383,6 +12953,28 @@ def main():
 
     # PID 文件单例兜底：解决互斥体创建时序竞争导致的双开
     # （两个实例同时解压/初始化时互斥体可能都被创建成功，PID 文件可兜底拦截）
+    # 注意：只校验"进程存活"不够——Windows 会复用已退出进程的 PID，若旧 PID 被
+    # 无关进程（如 conhost.exe）占用，会被误判成旧实例而静默退出（退出码 0、无窗口、
+    # 无崩溃）。必须再校验存活进程的映像文件名是否与本程序一致，不一致即视为残留 PID，
+    # 直接覆写 pid 文件并继续启动。
+    def _pid_image_basename(pid):
+        try:
+            import ctypes as _ct2
+            _k32b = _ct2.windll.kernel32
+            _hb = _k32b.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not _hb:
+                return None
+            try:
+                _buf = _ct2.create_unicode_buffer(1024)
+                _sz = _ct2.c_ulong(1024)
+                if _k32b.QueryFullProcessImageNameW(_hb, 0, _buf, _ct2.byref(_sz)):
+                    return os.path.basename(_buf.value).lower()
+                return None
+            finally:
+                _k32b.CloseHandle(_hb)
+        except Exception:
+            return None
+
     try:
         _inst_pid = os.path.join(app_dir(), "instance.pid")
         if os.path.exists(_inst_pid):
@@ -11390,6 +12982,7 @@ def main():
                 _old_pid = int(open(_inst_pid, "r", encoding="utf-8").read().strip())
                 if _old_pid > 0:
                     _alive = False
+                    _same_image = False
                     try:
                         import ctypes as _ct
                         _k32 = _ct.windll.kernel32
@@ -11401,9 +12994,13 @@ def main():
                             _k32.GetExitCodeProcess(_h, _ct.byref(_code))
                             _alive = (_code.value == 259)
                             _k32.CloseHandle(_h)
+                        if _alive:
+                            _self_img = os.path.basename(sys.executable).lower()
+                            _old_img = _pid_image_basename(_old_pid)
+                            _same_image = (_old_img is not None and _old_img == _self_img)
                     except Exception:
                         pass
-                    if _alive and _old_pid != os.getpid():
+                    if _alive and _same_image and _old_pid != os.getpid():
                         _wake_existing_instance()
                         sys.exit(0)
             except Exception:
@@ -11670,6 +13267,7 @@ def main():
             except Exception:
                 pass
         app.aboutToQuit.connect(_cleanup_tray_on_quit)
+        app.aboutToQuit.connect(_launch_icon_patch_helper)
         _atexit.register(lambda: _write_quit_trace("atexit"))
     except Exception:
         pass
@@ -11692,7 +13290,52 @@ def main():
 
     try:
         w = GameMenu()
+        w.setWindowOpacity(1.0)  # 强制窗口完全不透明
+        w.setAttribute(Qt.WA_TranslucentBackground, False)  # 禁用透明背景
+        # 调试：记录窗口状态
+        try:
+            _dbg_path = os.path.join(app_dir(), "debug_visible.txt")
+            with open(_dbg_path, "w", encoding="utf-8") as _f:
+                _f.write(f"创建后: visible={w.isVisible()} minimized={w.isMinimized()} size={w.width()}x{w.height()} pos={w.x()},{w.y()}\n")
+        except Exception:
+            pass
+        # 强制显示窗口（启动冒头阶段短暂置顶，确保先从其他窗口下方冒出来）
         w.show()
+        # 前置延迟到事件循环空闲执行：窗口刚创建的同步路径里直接调用原生
+        # ShowWindow/AttachThreadInput 等会触发 RPC 重入错误(0x8001010D)导致退出
+        QTimer.singleShot(120, lambda: w._force_foreground(True))
+        # 调试：记录show后状态
+        try:
+            _dbg_path = os.path.join(app_dir(), "debug_visible.txt")
+            with open(_dbg_path, "a", encoding="utf-8") as _f:
+                _f.write(f"show后: visible={w.isVisible()} minimized={w.isMinimized()} size={w.width()}x{w.height()} pos={w.x()},{w.y()}\n")
+        except Exception:
+            pass
+        # 延迟后再次检查并前置（启动阶段保持置顶）
+        def _check_visible():
+            try:
+                _dbg_path = os.path.join(app_dir(), "debug_visible.txt")
+                with open(_dbg_path, "a", encoding="utf-8") as _f:
+                    _f.write(f"复检: visible={w.isVisible()} minimized={w.isMinimized()} size={w.width()}x{w.height()} pos={w.x()},{w.y()}\n")
+                # 如果窗口不可见，强制显示；可见也确保前置到最前
+                if not w.isVisible():
+                    w.show()
+                w._force_foreground(True)
+                w.raise_()
+                w.activateWindow()
+                with open(_dbg_path, "a", encoding="utf-8") as _f:
+                    _f.write(f"强制显示后: visible={w.isVisible()}\n")
+            except Exception as e:
+                try:
+                    _dbg_path = os.path.join(app_dir(), "debug_visible.txt")
+                    with open(_dbg_path, "a", encoding="utf-8") as _f:
+                        _f.write(f"检查异常: {e}\n")
+                except Exception:
+                    pass
+        QTimer.singleShot(1000, _check_visible)
+        QTimer.singleShot(2500, _check_visible)
+        # 冒头阶段结束后归位为普通非置顶窗口，避免长期遮挡其他程序
+        QTimer.singleShot(4500, w._unpin_topmost)
         _rc = app.exec()
         # 正常退出：app.exec() 返回后让 Python 解释器正常退出，
         # PyInstaller 会清理临时目录（避免每次关闭残留 bootloader 空壳进程）

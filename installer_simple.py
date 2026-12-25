@@ -612,9 +612,10 @@ class InstallWorker(QThread):
     progress_signal = Signal(int)
     finished_signal = Signal()
 
-    def __init__(self, install_dir):
+    def __init__(self, install_dir, backup_dir=None):
         super().__init__()
         self.install_dir = install_dir
+        self.backup_dir = backup_dir
 
     def run(self):
         try:
@@ -638,17 +639,43 @@ class InstallWorker(QThread):
                 try:
                     func()
                 except Exception as e:
+                    import traceback
+                    err_msg = f"步骤出错: {e}\n{traceback.format_exc()}"
                     self._log("  警告: " + str(e))
+                    # 写错误日志到文件
+                    try:
+                        err_log = os.path.join(os.path.expanduser("~"), "installer_error.log")
+                        with open(err_log, "a", encoding="utf-8") as f:
+                            f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+                            f.write(err_msg + "\n")
+                    except Exception:
+                        pass
             self._log("")
             self._log("安装完成！点击「完成」即可启动游戏菜单...")
             self.progress_signal.emit(100)
         except Exception as e:
+            import traceback
+            err_msg = f"安装失败: {e}\n{traceback.format_exc()}"
             self._log("安装失败: " + str(e))
+            try:
+                err_log = os.path.join(os.path.expanduser("~"), "installer_error.log")
+                with open(err_log, "a", encoding="utf-8") as f:
+                    f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+                    f.write(err_msg + "\n")
+            except Exception:
+                pass
         finally:
             self.finished_signal.emit()
 
     def _log(self, msg):
         self.log_signal.emit(str(msg))
+        # 同时写到文件，方便排查崩溃问题
+        try:
+            log_file = os.path.join(os.path.expanduser("~"), "installer_log.txt")
+            with open(log_file, "a", encoding="utf-8") as f:
+                f.write(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+        except Exception:
+            pass
 
     def _step_gentle_close(self):
         """强杀前先给运行中的游戏菜单发 WM_CLOSE，让其 closeEvent 保存最新配置（含图标位置）"""
@@ -704,7 +731,7 @@ class InstallWorker(QThread):
             "雪之下倾城.exe",
             "游戏菜单.exe",
             "game_menu.exe",
-            "雪之下倾城_游戏菜单安装包.exe",
+            # 注意：不能把安装包自己加进去，否则会自杀！
         ]
         for name in kill_names:
             for attempt in range(3):
@@ -743,16 +770,21 @@ class InstallWorker(QThread):
             _time.sleep(0.5)
 
     def _step_save_data(self):
-        """备份游戏数据：智能查找最新的 game_menu_config.json，备份到桌面（统一文件名+日期时间），安装后恢复"""
+        """备份游戏数据：智能查找最新的 game_menu_config.json，备份到用户选择的目录（统一文件名+日期时间），安装后恢复"""
         import json as _json
         import datetime as _dt
         import tempfile
         try:
-            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-            if not os.path.exists(desktop):
-                desktop = r"C:\Users\Public\Desktop"
+            # 用户选择了备份目录就用用户的，否则默认桌面
+            if self.backup_dir and os.path.exists(self.backup_dir):
+                backup_base = self.backup_dir
+                self._log(f"✓ 备份将保存到: {backup_base}")
+            else:
+                backup_base = os.path.join(os.path.expanduser("~"), "Desktop")
+                if not os.path.exists(backup_base):
+                    backup_base = r"C:\Users\Public\Desktop"
             self._backup_cfg_tmp = None
-            self._desk_backup = os.path.join(desktop, "游戏菜单软件列表_备份导出数据.json")
+            self._desk_backup = os.path.join(backup_base, "游戏菜单软件列表_备份导出数据.json")
 
             # 智能查找：在安装目录、注册表启动项、桌面/开始菜单快捷方式、运行进程、常见路径中
             # 找修改时间最新的 game_menu_config.json，避免备份到旧目录的旧数据
@@ -823,65 +855,13 @@ class InstallWorker(QThread):
 
     def _step_mkdir(self):
         os.makedirs(self.install_dir, exist_ok=True)
-        # 先卸掉旧版：删除目录内的文件（不覆盖，先删后装），
-        # 配置文件已备份到桌面，这里清空所有文件；保留 menu_assets（鼠标/背景图）、icons（上传图标）、使用说明.txt
-        # 强制结束占用安装目录内 exe 的进程
-        try:
-            old_exe = os.path.join(self.install_dir, f"{APP_NAME}.exe")
-            if os.path.exists(old_exe):
-                self._force_kill_file_lock(old_exe)
-                import time as _time
-                _time.sleep(1)
-        except Exception:
-            pass
-        try:
-            for _name in os.listdir(self.install_dir):
-                _fp = os.path.join(self.install_dir, _name)
-                _low = _name.lower()
-                if os.path.isfile(_fp):
-                    if _low in ('使用说明.txt',):
-                        continue
-                    try:
-                        os.remove(_fp)
-                    except PermissionError:
-                        # 文件被占用，强制结束进程后重试
-                        self._force_kill_file_lock(_fp)
-                        import time as _time
-                        _time.sleep(0.5)
-                        try:
-                            os.remove(_fp)
-                        except Exception:
-                            pass
-                    except Exception:
-                        pass
-                elif os.path.isdir(_fp):
-                    # icons 目录保留（上传图标），menu_assets 清空内容（主题壁纸重新加载），其余子目录全部删除
-                    if _low == 'icons':
-                        continue
-                    if _low == 'menu_assets':
-                        # 清空 menu_assets 目录里的所有文件（主题壁纸图片），但保留目录本身
-                        try:
-                            for _sub in os.listdir(_fp):
-                                _subfp = os.path.join(_fp, _sub)
-                                if os.path.isfile(_subfp):
-                                    try:
-                                        os.remove(_subfp)
-                                    except Exception:
-                                        pass
-                                elif os.path.isdir(_subfp):
-                                    try:
-                                        shutil.rmtree(_subfp, ignore_errors=True)
-                                    except Exception:
-                                        pass
-                        except Exception:
-                            pass
-                        continue
-                    try:
-                        shutil.rmtree(_fp, ignore_errors=True)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+        # 不再清空目录，直接覆盖安装
+        # 保护文件：游戏菜单软件列表_备份导出数据.json、game_menu_config.json 永久不被覆盖
+        self._protected_files = [
+            '游戏菜单软件列表_备份导出数据.json',
+            'game_menu_config.json',
+        ]
+        self._log("✓ 安装目录已就绪（直接覆盖，保留用户数据）")
 
     def _force_kill_file_lock(self, target_path):
         """强制结束占用指定文件的进程"""
@@ -911,8 +891,13 @@ class InstallWorker(QThread):
             pass
 
     def _safe_copy(self, src, dst, max_retries=5):
-        """带重试的文件复制，处理文件被占用的情况"""
+        """带重试的文件复制，处理文件被占用的情况；保护用户数据文件不被覆盖"""
         import time as _time
+        # 检查是否是受保护文件（用户数据文件，永久不被覆盖）
+        dst_name = os.path.basename(dst)
+        if hasattr(self, '_protected_files') and dst_name in self._protected_files:
+            self._log(f"✓ 保留用户数据文件: {dst_name}")
+            return True
         for attempt in range(max_retries):
             try:
                 # 如果目标文件存在，先尝试删除
@@ -1233,8 +1218,32 @@ class InstallPage(QWizardPage):
                         break
         except Exception:
             pass
-        # 启动后台安装线程
-        self.worker = InstallWorker(self.install_dir)
+        # 安装前弹窗提示备份数据，让用户选择备份目录
+        backup_dir = None
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            reply = QMessageBox.question(
+                self,
+                "备份游戏数据",
+                "安装前将备份您的软件列表和图标位置数据。\n\n"
+                "点击「是」选择备份保存目录。\n"
+                "点击「否」跳过备份，直接安装。",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes
+            )
+            if reply == QMessageBox.Yes:
+                default_dir = os.path.join(os.path.expanduser("~"), "Desktop")
+                backup_dir = QFileDialog.getExistingDirectory(
+                    self, "选择备份保存目录", default_dir
+                )
+                if backup_dir:
+                    self._log(f"✓ 备份目录: {backup_dir}")
+                else:
+                    backup_dir = None
+        except Exception:
+            pass
+        # 启动后台安装线程，传入备份目录
+        self.worker = InstallWorker(self.install_dir, backup_dir)
         self.worker.log_signal.connect(self._log)
         self.worker.progress_signal.connect(self._set_target)
         self.worker.finished_signal.connect(self._on_finished)

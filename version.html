@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -168,6 +168,26 @@
         line-height: 2.1;
         color: #e8e8ff;
     }
+    .update_content .ver {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: #ff77c9;
+        font-size: 15px;
+        letter-spacing: 1px;
+        margin-top: 6px;
+    }
+    .update_content .ver:first-of-type { margin-top: 0; }
+    .update_content .ver-icon { font-size: 16px; }
+    .update_content .tag {
+        background: linear-gradient(90deg, #ff33aa, #aa55ff);
+        color: #fff;
+        font-size: 11px;
+        padding: 1px 10px;
+        border-radius: 10px;
+        font-weight: normal;
+        letter-spacing: 0;
+    }
     .download-btn {
         display: block;
         width: 100%;
@@ -206,7 +226,7 @@
     <div class="card-title">📢 滚动字体公告 <span class="tag">改这里 = 改公告</span></div>
     <div class="notice-box">
         <span class="horn">📢</span>
-        <div class="notice"><span class="marquee">【V7.3.12 更新】修复最小化粒子星光特效失效（重复方法定义覆盖）；图标大/中/小切换保持位置不变；天气预报自动切换粒子特效（下雨下雨、下雪下雪、晴光点）；底部胶囊显示实时温度；毛毛雨正确显示。欢迎「您」使用家庭版游戏菜单！</span></div>
+        <div class="notice"><span class="marquee">【V7.3.22 更新】关闭/重启/导入/导出自动保存并记录日期时间，D盘根目录自动备份，保留历史不清空不丢失。欢迎「您」使用家庭版游戏菜单！</span></div>
     </div>
 </div>
 
@@ -214,17 +234,53 @@
     <div class="card-title">🔄 版本信息 <span class="tag">改这里 = 改版本</span></div>
     <div class="info-row">
         <span class="info-label">最新版本</span>
-        <span class="info-value"><span class="version-badge"><span class="version">7.3.12</span></span></span>
+        <span class="info-value"><span class="version-badge"><span class="version">7.3.22</span></span></span>
     </div>
     <div class="info-row">
         <span class="info-label">发布日期</span>
-        <span class="info-value"><span class="release_date">2026-10-05</span></span>
+        <span class="info-value"><span class="release_date">2026-12-25</span></span>
     </div>
 </div>
 
 <div class="card">
     <div class="card-title">📋 更新内容 <span class="tag">改这里 = 改更新内容</span></div>
-    <div class="update_content">1. 修复最小化粒子星光特效失效（重复方法定义被覆盖）<br>2. 图标大/中/小切换保持位置不变，不再乱位<br>3. 天气预报自动切换粒子特效：下雨下雨、下雪下雪、晴天光点<br>4. 底部胶囊显示实时温度，毛毛雨正确显示<br>5. 修复托盘截图缩放版覆盖粒子星光版的问题</div>
+    <div class="update_content">
+        <b class="ver"><span class="ver-icon">🔥</span>V7.3.22 (2026-12-25)<span class="tag">最新版本</span></b><br>
+        1. 数据持久化：关闭/重启/导入/导出自动保存并记录日期时间，D盘根目录自动备份，保留历史不清空不丢失<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.21 (2026-12-15)</b><br>
+        1. 天气预报：7日预报与今日天气，单击预报窗自动播报<br>
+        2. 新增6种播报角色（温柔/轻快/沉稳/英语/动漫萌音/可爱），可试听，选择自动保存、重启保留<br>
+        3. 英语女声改为英文语音播报：试听与天气均用英文朗读，不再退回中文女声<br>
+        4. 地区切换窗内后台刷新，内置城市跳过多余定位，切换更快<br>
+        5. 流畅度优化：清理天气粒子层累积、公告滚动降频<br>
+        6. 官网新增天气说明、更新日记与在线客服问答<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.20 (2026-10-14)</b><br>
+        1. 修复安装包中途崩溃问题<br>
+        2. 重复添加/重名弹窗提示<br>
+        3. 关闭自动保存图标位置<br>
+        4. 安装包保护用户数据不丢失<br>
+        5. 右键打开文件所在位置修复<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.19 (2026-10-10)</b><br>
+        1. 修复托盘图标残留问题<br>
+        2. 优化搜索框样式<br>
+        3. 修复图标箭头问题<br>
+        4. 增加图标尺寸<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.18 (2026-10-08)</b><br>
+        1. 修复搜索框字体显示问题<br>
+        2. 修复图标重叠问题<br>
+        3. 优化容器高度<br>
+        4. 增加GitHub开源仓库链接<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.17 (2026-10-05)</b><br>
+        1. 修复拖放图标位置保存问题<br>
+        2. 修复右键打开目录问题<br>
+        3. 优化图标提取逻辑<br>
+        4. 修复安装包版本不匹配问题<br><br>
+        <b class="ver"><span class="ver-icon">🕘</span>V7.3.16 (2026-10-01)</b><br>
+        1. 修复安装包中途消失问题<br>
+        2. 修复备份数据丢失问题<br>
+        3. 优化主题切换<br>
+        4. 修复天气预报显示问题<br>
+    </div>
 </div>
 
 <div class="card">
@@ -244,3 +300,4 @@
 
 </body>
 </html>
+

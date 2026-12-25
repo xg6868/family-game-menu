@@ -1,11 +1,11 @@
-﻿# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python ; coding: utf-8 -*-
 
 
 a = Analysis(
     ['game_menu.py'],
     pathex=[],
     binaries=[],
-    datas=[('menu_assets', 'menu_assets')],
+    datas=[],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -22,8 +22,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='game_menu',
-    icon=['app_icon.ico'],
+    name='雪之下倾城主程序',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
